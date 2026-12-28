@@ -27,10 +27,10 @@
 
 ### 1. 核对离线输入
 
-向数据提供方取得下列文件，放在仓库外可写的专用目录。不要用同名精简轨迹替换校准原件。两项任务的步数、转换后校验值、源码提交、镜像和参考摘要见[负载配置](../../configs/java-single.json)。
+向数据提供方取得下列文件，放在仓库外可写的专用目录。不要用同名精简轨迹替换校准原件。两项任务的步数、转换后校验值、源码提交、镜像和参考摘要见[负载配置](../../configs/single/java.json)。
 
 ```text
-java-inputs/
+density-bench-single/inputs/java/
 ├── microsoft__mssql-jdbc-1838.replay.json
 ├── openrefine__openrefine-6161.replay.json
 └── x86-b/reference/                         # 仅 x86_64 需要
@@ -38,13 +38,13 @@ java-inputs/
     └── openrefine__openrefine-6161.json
 ```
 
-ARM 参考随冻结数据集提供。将 `JAVA_SETTINGS_BASE` 换成实际输入目录的绝对路径。先在不连接平台的情况下核对输入。准备机与目标机架构不同时，把 `arch` 显式设为 `x86_64` 或 `aarch64`。验证成功后输出两个项目的镜像引用。
+ARM 参考随冻结数据集提供。将 `SINGLE_INPUTS` 换成实际输入目录的绝对路径。先在不连接平台的情况下核对输入。准备机与目标机架构不同时，把 `arch` 显式设为 `x86_64` 或 `aarch64`。验证成功后输出两个项目的镜像引用。
 
 ```bash
 set -euo pipefail
-export JAVA_SETTINGS_BASE="$HOME/java-inputs"
+export SINGLE_INPUTS="$HOME/density-bench-single/inputs/java"
 arch="$(uname -m)"
-python3 -B runners/java-single/prepare_inputs.py "$JAVA_SETTINGS_BASE" --arch "$arch" --verify-only
+python3 -B runners/single/prepare_inputs.py "$SINGLE_INPUTS" --arch "$arch" --verify-only
 ```
 
 ### 2. 准备本机镜像与模板
@@ -61,7 +61,7 @@ python3 -B runners/java-single/prepare_inputs.py "$JAVA_SETTINGS_BASE" --arch "$
 export CUBE_VERSION_FILE
 test -s "$CUBE_VERSION_FILE"
 arch="$(uname -m)"
-python3 -B runners/java-single/prepare_inputs.py "$JAVA_SETTINGS_BASE" --arch "$arch" \
+python3 -B runners/single/prepare_inputs.py "$SINGLE_INPUTS" --arch "$arch" \
   --jdbc-template "$JDBC_TEMPLATE" --refine-template "$REFINE_TEMPLATE"
 ```
 
@@ -73,12 +73,12 @@ python3 -B runners/java-single/prepare_inputs.py "$JAVA_SETTINGS_BASE" --arch "$
 
 ```bash
 set -euo pipefail
-: "${experiment:?恢复实验名}" "${JAVA_SETTINGS_BASE:?恢复校准输入绝对路径}"
+: "${experiment:?恢复实验名}" "${SINGLE_INPUTS:?恢复校准输入绝对路径}"
 : "${CUBE_VERSION_FILE:?恢复平台版本文件绝对路径}"
-export JAVA_SETTINGS_BASE CUBE_VERSION_FILE
+export SINGLE_INPUTS CUBE_VERSION_FILE
 work="perf-results/$experiment"
 test -s "$work/preflight.json"
-test -s "$JAVA_SETTINGS_BASE/images.csv"
+test -s "$SINGLE_INPUTS/images.csv"
 test -s "$CUBE_VERSION_FILE"
 python3 -c 'import sys, importlib.metadata as m; assert sys.version_info[:2] == (3, 11) and m.version("cubesandbox") == "0.7.3"'
 git rev-parse HEAD
@@ -104,23 +104,23 @@ git rev-parse HEAD
 **1. 检查空实例。** 编译静态计时器，分别核实三种环境的资源限制、依赖、计时器和工作区。此阶段不执行轨迹。
 
 ```sh
-gcc -O2 -static -o runners/java-single/meter runners/java-single/meter.c
-python3 -B runners/java-single/run.py check jdbc "$experiment"
-python3 -B runners/java-single/run.py check refine "$experiment"
+gcc -O2 -static -o runners/single/meter runners/single/meter.c
+python3 -B runners/single/run.py check jdbc "$experiment"
+python3 -B runners/single/run.py check refine "$experiment"
 ```
 
 **2. 试跑。** 两项空实例检查均通过后执行。每个环境回放一次。核对 JDBC 第 34 步构建成功，OpenRefine 第 41、42 步输出正常，确认编译产物、管道状态及补丁与参考一致。
 
 ```sh
-python3 -B runners/java-single/run.py trial jdbc "$experiment"
-python3 -B runners/java-single/run.py trial refine "$experiment"
+python3 -B runners/single/run.py trial jdbc "$experiment"
+python3 -B runners/single/run.py trial refine "$experiment"
 ```
 
 **3. 正式测量。** 两项试跑都通过并完成复核后执行。每个项目各环境预热 1 次，再按三种环境的 6 种顺序各执行 1 轮。
 
 ```sh
-python3 -B runners/java-single/run.py measure jdbc "$experiment"
-python3 -B runners/java-single/run.py measure refine "$experiment"
+python3 -B runners/single/run.py measure jdbc "$experiment"
+python3 -B runners/single/run.py measure refine "$experiment"
 ```
 
 在全部阶段为 `run.py` 追加 `--qemu PID START_TICKS` 可监控已确认的背景虚拟机。连续三个一秒区间占用超过一个 CPU 时停止。在实验目录创建 `STOP` 文件可请求停止。每批前后核对快照。客体挂钟偏移变化超过往返误差加 50 毫秒，或逐步挂钟与单调时钟差值波动超过 50 毫秒，均判无效。
@@ -132,7 +132,7 @@ python3 -B runners/java-single/run.py measure refine "$experiment"
 在相同提交下，从仓库根目录执行以下命令。无需连接平台或安装 SDK。异机复算时完整带走该实验目录，包括基线快照。
 
 ```sh
-python3 -B runners/java-single/analyze.py "$experiment"
+python3 -B runners/single/analyze.py "$experiment"
 ```
 
 脚本重查工作量，用逐步记录核对每次命令累计秒数，再按已核实的记录值统计。序号 0 为预热，1 至 6 进入统计。`$work/results/summary.csv` 按项目和环境给出样本数、中位数及样本标准差。比较前仍需审阅实验卡、环境证据和异常记录。

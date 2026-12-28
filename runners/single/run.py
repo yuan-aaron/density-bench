@@ -40,7 +40,9 @@ JAVA=LANGUAGE=="java"
 CRITICAL=sorted(check_replay.LIMITS[KEY])
 MAVEN=CRITICAL if JAVA else []
 JDBC=(args.case=="jdbc")
-OLD=Path(os.environ["JAVA_SETTINGS_BASE" if JAVA else "SINGLE_INPUTS"]).resolve(strict=True)
+# Older Java deployments export JAVA_SETTINGS_BASE.
+input_var="JAVA_SETTINGS_BASE" if JAVA and "SINGLE_INPUTS" not in os.environ else "SINGLE_INPUTS"
+INPUTS=Path(os.environ[input_var]).resolve(strict=True)
 SOURCE=BASE/"suite/traces"/(KEY+".json")
 INFO=BASE/"prep/configured"/(KEY+".json")
 REF=(BASE/"x86-b/reference"/(KEY+".json") if arch=="x86_64" else
@@ -140,7 +142,7 @@ trace=json.loads(SOURCE.read_text())
 reference_lock=case["reference_sha256"][arch] if JAVA else check_replay.LOCK[KEY]
 check(sha(REF)==reference_lock,"unreviewed reference")
 ref=json.loads(REF.read_text())
-image=next(r for r in csv.DictReader((OLD/"images.csv").open()) if r["case"]==ALIAS)
+image=next(r for r in csv.DictReader((INPUTS/"images.csv").open()) if r["case"]==ALIAS)
 template=image['template_id']
 if JAVA:
     check(spec["digest"]==ref["image"]==image["image"]==case["images"][arch].split("@")[1],"image mismatch")
@@ -153,8 +155,8 @@ else:
     ref=dict(ref,image=spec["digest"])
 check(spec["workdir"]==trace["workdir"]==PROJECT and len(trace["steps"])==ref["steps"]==STEPS,"trace mismatch")
 check(sha(SOURCE)==TRACE_SHA,"changed input")
-check(trace['source_sha256']==ref['source_sha256']==sha(OLD/(KEY+".replay.json")),"changed original trace")
-check([s["action"] for s in trace['steps']]==[s['action'] for s in json.loads((OLD/(KEY+".replay.json")).read_text())["trajectory"][:-1]],"action mismatch")
+check(trace['source_sha256']==ref['source_sha256']==sha(INPUTS/(KEY+".replay.json")),"changed original trace")
+check([s["action"] for s in trace['steps']]==[s['action'] for s in json.loads((INPUTS/(KEY+".replay.json")).read_text())["trajectory"][:-1]],"action mismatch")
 check(not ref["errors"] and all(ref["pipelines"][n-1] and not any(ref["pipelines"][n-1]) for n in CRITICAL),"bad calibration")
 check(importlib.metadata.version("cubesandbox")=="0.7.3","SDK version")
 env=dict(spec["env"])
@@ -199,7 +201,7 @@ class Native:
         self.locate()
     def boot(self,runner):
         self.p=subprocess.Popen(["/bin/bash",HERE/"isolate.sh",BASE/"bases"/KEY,self.d,
-            str(UID),"--","/bin/bash","/runner/native-loop.sh"],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,bufsize=0)
+            str(UID),"--","/bin/bash","/runner/native_loop.sh"],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,bufsize=0)
     def locate(self):
         leaf=(self.d/"cpu-name").read_text().strip()
         check(leaf.startswith("native55-") and "/" not in leaf,"invalid CPU group")
@@ -208,7 +210,7 @@ class Native:
         found=[]
         for m in members:
             try:
-                if (Path("/proc")/m).stat().st_uid==UID and b"/runner/native-loop.sh" in (Path("/proc")/m/"cmdline").read_bytes().split(b"\0"):
+                if (Path("/proc")/m).stat().st_uid==UID and b"/runner/native_loop.sh" in (Path("/proc")/m/"cmdline").read_bytes().split(b"\0"):
                     found.append(int(m))
             except FileNotFoundError:continue
         check(len(found)==1,"missing isolated worker")
@@ -264,7 +266,7 @@ class Container(Native):
             argv+=["--mount","type=bind,src="+str(src)+",dst="+dst+",readonly"]
         for dest in (PROJECT,"/root","/tmp"):
             argv+=["--tmpfs",dest+":rw,exec,nosuid,nodev,size=2g,mode=0755"]
-        argv+=[self.image,"/runner/prepare-space.sh","","container"]
+        argv+=[self.image,"/runner/prepare_space.sh","","container"]
         self.p=subprocess.Popen(argv,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,bufsize=0)
     def inspect(self):
         cid=self.id_file.read_text().strip()
@@ -325,8 +327,8 @@ class Guest:
         stream=io.BytesIO()
         with tarfile.open(mode="w:gz",fileobj=stream) as tf:
             for f in sorted(payload.iterdir()):tf.add(f,arcname=f.name)
-        self.s.files.write("/tmp/jdbc-runner.tgz",stream.getvalue(),user="root")
-        self.admin('set -eu; test ! -e /runner; mkdir -m755 /runner; tar -xzf /tmp/jdbc-runner.tgz -C /runner; touch /runner/guest-only; /bin/bash /runner/prepare-space.sh "" sandbox')
+        self.s.files.write("/tmp/single-runner.tgz",stream.getvalue(),user="root")
+        self.admin('set -eu; test ! -e /runner; mkdir -m755 /runner; tar -xzf /tmp/single-runner.tgz -C /runner; touch /runner/guest-only; /bin/bash /runner/prepare_space.sh "" sandbox')
     def identify_threads(self):
         candidates=[]
         for p in Path("/proc").glob("[0-9]*"):

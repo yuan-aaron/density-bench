@@ -24,8 +24,8 @@ LOCK = {
     "alangpierce__sucrase-800": "58750778dfe7b0e77940bcc343eab96464d9c0e19e369fcb3c545675d3dfdbd4",
 }
 
-JAVA_CASES = json.loads((REPO / "configs/java-single.json").read_text())
-GO_TS_CASES = json.loads((REPO / "configs/go-ts-single.json").read_text())
+JAVA_CASES = json.loads((REPO / "configs/single/java.json").read_text())
+GO_TS_CASES = json.loads((REPO / "configs/single/go-ts.json").read_text())
 JAVA = {spec["instance_id"]: spec for spec in JAVA_CASES.values()}
 for case_id, spec in JAVA.items():
     LIMITS[case_id] = {int(i): t for i, t in spec["maven_min_seconds"].items()}

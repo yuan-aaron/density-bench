@@ -7,7 +7,7 @@ __pycache__/
 /perf-results/native55/*
 !/perf-results/native55/kp/
 !/perf-results/native55/suite/
-/runners/java-single/meter
+/runners/single/meter
 /runners/density-native/bases/
 /runners/density-native/prep/
 /runners/density-native/reference/

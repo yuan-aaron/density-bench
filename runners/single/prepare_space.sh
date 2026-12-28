@@ -11,7 +11,7 @@ case "$project" in
     *) exit 15 ;;
 esac
 project=${project#/}
-scratch=$root/java-memory
+scratch=$root/single-memory
 test ! -e "$scratch"
 test ! -L "$scratch"
 for sub in "$project" root tmp; do
@@ -72,7 +72,7 @@ for sub in "$project" root; do
     chmod -R u+rwX,go-rwx "$root/$sub"
 done
 if [[ $kind == container ]]; then
-    exec /usr/bin/setpriv --reuid=53049 --regid=50700 --clear-groups --no-new-privs /bin/bash /runner/native-loop.sh
+    exec /usr/bin/setpriv --reuid=53049 --regid=50700 --clear-groups --no-new-privs /bin/bash /runner/native_loop.sh
 else
     umount "$scratch/project"
     umount "$scratch/home"

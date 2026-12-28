@@ -9,7 +9,7 @@ HERE = Path(__file__).resolve().parent
 def prepare(out, trace, env, meter=HERE / "meter"):
     directory = out / "payload"
     directory.mkdir(mode=0o755)
-    for source in (meter, HERE / "prepare-space.sh", HERE / "audit.sh", HERE / "native-loop.sh"):
+    for source in (meter, HERE / "prepare_space.sh", HERE / "audit.sh", HERE / "native_loop.sh"):
         target = directory / source.name
         shutil.copyfile(source, target)
         target.chmod(0o755)

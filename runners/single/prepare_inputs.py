@@ -31,7 +31,7 @@ def convert(raw, spec, ref):
 
 
 def build(inputs, arch):
-    cases = json.loads((ROOT / "configs/java-single.json").read_text())
+    cases = json.loads((ROOT / "configs/single/java.json").read_text())
     settings = (BASE / "suite/settings.xml").read_bytes()
     files, catalog = {}, {}
     for case, spec in cases.items():

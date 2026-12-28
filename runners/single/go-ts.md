@@ -1,6 +1,6 @@
 # Go 与 TypeScript 单实例回放
 
-入口沿用 `runners/java-single/`。每台专用机在独立克隆中跑一对项目，使用与 [Java](README.md) 相同的 384 逻辑 CPU 主机检查、2 CPU 配额、不绑核、4 GiB、tmpfs、静态计时器、关闭模拟等待和三环境轮换。只在独占的受信任 Linux 测试机上以 root 执行回放。准备与分析可以离线完成。当前只做过离线验证。
+执行器位于 `runners/single/`。每台专用机在独立克隆中跑一对项目，使用与 [Java](java.md) 相同的 384 逻辑 CPU 主机检查、2 CPU 配额、不绑核、4 GiB、tmpfs、静态计时器、关闭模拟等待和三环境轮换。只在独占的受信任 Linux 测试机上以 root 执行回放。准备与分析可以离线完成。当前只做过离线验证。
 
 | 项目 | 有效步数 | 关键命令及耗时下限 |
 |---|---:|---|
@@ -11,20 +11,20 @@
 
 ## 1. 准备两份轨迹
 
-按[实验流程](../../docs/workflow.md)在 ARM 和 x86 上分别建立实验卡、记录同一完整提交并完成机器预检。继承 [Java 上机条件](README.md#开跑前)。以下命令从仓库根目录执行。将 `REPLAYS` 指向密度指南的 `verified-384/replays`，`SINGLE_INPUTS` 指向仓库外新的私有输入目录。不要把原始轨迹、模板 ID、镜像锁或日志提交到 Git。
+按[实验流程](../../docs/workflow.md)在 ARM 和 x86 上分别建立实验卡、记录同一完整提交并完成机器预检。继承 [Java 上机条件](java.md#开跑前)。以下命令从仓库根目录执行。将 `REPLAYS` 指向密度指南的 `verified-384/replays`，`SINGLE_INPUTS` 指向仓库外新的私有输入目录。不要把原始轨迹、模板 ID、镜像锁或日志提交到 Git。
 
 ```bash
 set -euo pipefail
 : "${REPLAYS:?指定轨迹目录}" "${SINGLE_INPUTS:?指定新的绝对路径}"
 export SINGLE_INPUTS
 arch=$(uname -m)
-runner=runners/java-single
+runner=runners/single
 mkdir -m 700 "$SINGLE_INPUTS"
 cp "$REPLAYS"/{gavv__httpexpect-230,alangpierce__sucrase-800}.replay.json "$SINGLE_INPUTS/"
 python3 -B "$runner/prepare_inputs.py" "$SINGLE_INPUTS" --go-ts --arch "$arch" --verify-only
 ```
 
-无镜像锁时仅校验原件及去掉末尾 submit 的转换轨迹。使用 [配置](../../configs/go-ts-single.json) 中的步骤号和摘要。
+无镜像锁时仅校验原件及去掉末尾 submit 的转换轨迹。使用 [配置](../../configs/single/go-ts.json) 中的步骤号和摘要。
 
 ## 2. 锁定镜像和模板
 
@@ -92,7 +92,7 @@ python3 -B "$runner/analyze.py" "$experiment" --go-ts
 在同一提交下，将两个完整实验目录保存在 perf-results 下，使用不同实验名。复算只需 Python 及仓库文件。
 
 ```bash
-python3 -B runners/java-single/analyze.py "$arm_experiment" --go-ts --compare "$x86_experiment"
+python3 -B runners/single/analyze.py "$arm_experiment" --go-ts --compare "$x86_experiment"
 ```
 
 首个实验目录的 results 下生成 go-ts-pair-summary.csv 和 go-ts-pair-comparison.csv。单机输出省略 -pair。汇总报告各环境 6 次正式回放的中位数和样本标准差。比较表按中位数计算容器相对裸机、沙箱相对裸机和容器、各环境 ARM 相对 x86 的耗时增幅。正数表示更慢，分母为零时留空。

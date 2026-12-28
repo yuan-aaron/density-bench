@@ -87,7 +87,7 @@ inside() {
     mount -o bind,nosuid,nodev,noexec "$work/out" "$root/out"
 
     # Populate a true tmpfs bind at each measured write path, as in the guest.
-    /bin/bash "$work/runner/prepare-space.sh" "$root" native
+    /bin/bash "$work/runner/prepare_space.sh" "$root" native
     # Never execute a program from the guest tree with host privileges. Use
     # numeric IDs and avoid invoking guest NSS during chroot.
     exec setpriv --no-new-privs --inh-caps=-all --ambient-caps=-all \
@@ -112,7 +112,7 @@ if [[ ${1:-} == --inside ]]; then
     shift
     inside "$@"
 fi
-[[ $# -ge 5 && $4 == -- ]] || die 'BASE_ROOT WORK_DIR RUN_UID -- /bin/bash /runner/native-loop.sh'
+[[ $# -ge 5 && $4 == -- ]] || die 'BASE_ROOT WORK_DIR RUN_UID -- /bin/bash /runner/native_loop.sh'
 base=$(realpath -e "$1")
 work=$(realpath -e "$2")
 uid=$3
