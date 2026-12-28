@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import analyze
 import experiment
 import prepare_inputs
+import selection
 from experiment import check_replay as checks
 
 
@@ -26,8 +27,7 @@ class SingleTests(unittest.TestCase):
     def test_arch_and_image_locks(self):
         with tempfile.TemporaryDirectory() as tmp:
             inputs = Path(tmp)
-            with self.assertRaisesRegex(ValueError, "architecture"):
-                prepare_inputs.build_go_ts(inputs, "x86_64", {"arch": "aarch64"})
+            manifest = {name: {} for name in checks.GO_TS_CASES}
             for name, spec in checks.GO_TS_CASES.items():
                 ref = checks.reference(spec["instance_id"])
                 self.assertEqual(ref["steps"], spec["steps"])
@@ -36,20 +36,20 @@ class SingleTests(unittest.TestCase):
                     self.assertFalse(any(ref["pipelines"][step - 1]))
                 (inputs / (spec["instance_id"] + ".replay.json")).write_bytes(b"bad")
             with self.assertRaisesRegex(ValueError, "original trace"):
-                prepare_inputs.build_go_ts(inputs, "aarch64")
+                prepare_inputs.build(inputs, "aarch64", manifest)
             with patch.object(prepare_inputs, "convert", return_value=b"trace"):
                 for arch, platform in prepare_inputs.ARCH.items():
                     images = {name: "demo/" + name + "@sha256:" + digest(name.encode())
                               for name in checks.GO_TS_CASES}
-                    lock = dict(arch=arch, images=images)
-                    cases, files = prepare_inputs.build_go_ts(inputs, arch, lock)
+                    write(inputs / "cases.json", {k: dict(image=v, template="tpl-"+k) for k, v in images.items()})
+                    cases, files = prepare_inputs.build(inputs, arch, selection.load(inputs))
                     self.assertEqual(set(cases), set(images))
                     catalog = json.loads(files[prepare_inputs.BASE / "prep/catalog.json"])
                     self.assertEqual({v["arch"] for v in catalog.values()}, {platform})
                     self.assertTrue(all("settings_sha256" not in v for v in catalog.values()))
-                    images["sucrase"] = "demo:latest"
+                    write(inputs / "cases.json", {"sucrase": {"image": "demo:latest"}})
                     with self.assertRaisesRegex(ValueError, "immutable"):
-                        prepare_inputs.build_go_ts(inputs, arch, lock)
+                        selection.load(inputs)
 
     def test_steps_are_disjoint(self):
         for spec in checks.GO_TS_CASES.values():
@@ -133,13 +133,15 @@ class SingleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             write(work / "preflight.json", {})
+            image = "demo@sha256:" + "a"*64
+            write(work / "cases.json", {k: dict(image=image, template="tpl-"+k) for k in checks.GO_TS_CASES})
             for name, spec in checks.GO_TS_CASES.items():
                 batch = work / "raw" / ("measure-" + name)
                 batch.mkdir(parents=True)
                 plan = dict(experiment=work.name, mode="measure", case=name, workload=spec,
                             git_commit="test", preflight_sha256=digest(b"{}"), arch="aarch64",
-                            platform="test", qemu=None, snapshot_sha256="test", image_ref="test",
-                            configured_sha256="", template="", image_sha256="", reference_sha256="",
+                            platform="test", qemu=None, snapshot_sha256="test", image_ref=image, projects=list(checks.GO_TS_CASES),
+                            configured_sha256="", template="tpl-"+name, image_sha256="", reference_sha256="",
                             trace_sha256=spec["trace_sha256"])
                 write(batch / "plan.json", plan)
                 write(batch / "verified.json", {"valid": True})
@@ -158,10 +160,10 @@ class SingleTests(unittest.TestCase):
                                       **experiment.breakdown(spec, steps))
                         write(folder / "result.json", record)
             with patch.object(experiment, "require_previous"), patch.object(checks, "check", return_value=[]):
-                rows = analyze.summarize(work, "test", True)
+                rows = analyze.summarize(work, "test")
                 self.assertEqual({r["n"] for r in rows}, {6})
                 self.assertEqual({r["median_s"] for r in rows if r["metric"] == "command_s"},
                                  {3.5 * 97, 3.5 * 132})
                 write(folder / "result.json", dict(record, tsc_s=0))
                 with self.assertRaisesRegex(ValueError, "inconsistent tsc"):
-                    analyze.summarize(work, "test", True)
+                    analyze.summarize(work, "test")

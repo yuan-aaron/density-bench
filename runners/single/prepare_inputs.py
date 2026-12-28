@@ -1,10 +1,15 @@
-"""Validate a pair of calibrated inputs and stage files for the existing extract/seed tools."""
+"""Validate the projects listed in cases.json and stage files for the existing extract/seed tools."""
 import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import subprocess
+import sys
+
+import selection
+from experiment import check_replay
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = ROOT / "runners/density-native"
@@ -30,29 +35,42 @@ def convert(raw, spec, ref):
     return data
 
 
-def build(inputs, arch):
-    cases = json.loads((ROOT / "configs/single/java.json").read_text())
-    settings = (BASE / "suite/settings.xml").read_bytes()
-    files, catalog = {}, {}
-    for case, spec in cases.items():
+def build(inputs, arch, manifest):
+    cases, files, catalog = {}, {}, {}
+    for name, options in manifest.items():
+        spec = selection.CATALOG[name]
         key = spec["instance_id"]
-        if arch == "x86_64":
-            relative = Path("x86-b/reference") / f"{key}.json"
-            reference = (inputs / relative).read_bytes()
-            files[BASE / relative] = reference
+        extra = {}
+        if "images" in spec:
+            image = spec["images"][arch]
+            if arch == "x86_64":
+                relative = Path("x86-b/reference") / f"{key}.json"
+                reference = (inputs / relative).read_bytes()
+                files[BASE / relative] = reference
+            else:
+                directory = ROOT / "datasets/arm-a-java-quota-20261225/raw/quota"
+                reference = (directory / name / "reference.json").read_bytes()
+            require_hash(reference, spec["reference_sha256"][arch], key + " reference")
+            ref = json.loads(reference)
+            if ref["image"] != image.split("@")[1]:
+                raise ValueError(f"{key}: wrong image")
+            extra["settings_sha256"] = hashlib.sha256((BASE / "suite/settings.xml").read_bytes()).hexdigest()
         else:
-            reference = (ROOT / "datasets/arm-a-java-quota-20261225/raw/quota" / case / "reference.json").read_bytes()
-        require_hash(reference, spec["reference_sha256"][arch], key + " reference")
-        ref = json.loads(reference)
-        image = spec["images"][arch]
-        if (ref["instance_id"], ref["steps"], ref["image"]) != (key, spec["steps"], image.split("@")[1]):
-            raise ValueError(f"{key}: wrong workload, step count or image")
+            ref = check_replay.reference(key)
+            image = options.get("image")
+        if (ref["instance_id"], ref["steps"]) != (key, spec["steps"]):
+            raise ValueError(f"{key}: wrong workload or step count")
         raw = (inputs / f"{key}.replay.json").read_bytes()
         files[BASE / "suite/traces" / f"{key}.json"] = convert(raw, spec, ref)
-        catalog[key] = dict(instance_id=key, language="java", workdir=spec["workdir"], arch=ARCH[arch],
-                            commit=spec["source_commit"], image=image, digest=ref["image"],
-                            settings_sha256=hashlib.sha256(settings).hexdigest())
-    files[BASE / "prep/catalog.json"] = (json.dumps(catalog, indent=2, sort_keys=True) + "\n").encode()
+        if not image:  # Trace-only verification before local images are available.
+            continue
+        cases[name] = dict(spec, images={arch: image})
+        catalog[key] = dict(instance_id=key, language=spec.get("language", "java"),
+                            workdir=spec["workdir"], arch=ARCH[arch], commit=spec["source_commit"],
+                            image=image, digest=image.split("@")[1], **extra)
+    if len(cases) == len(manifest):
+        files[BASE / "prep/catalog.json"] = (json.dumps(catalog, indent=2, sort_keys=True) + "\n").encode()
+        files[BASE / "prep/cases.json"] = (json.dumps(manifest, indent=2) + "\n").encode()
     return cases, files
 
 
@@ -61,10 +79,10 @@ def stage(inputs, arch, cases, files, templates):
     for case, spec in cases.items():
         template = templates[case]
         if not re.fullmatch(r"tpl-[A-Za-z0-9_-]+", template or ""):
-            raise ValueError(f"provide a valid --{case}-template")
+            raise ValueError(f"provide a valid template for {case}")
         rows.append(",".join([spec["image_case"], spec["images"][arch].split("@")[1], template]))
     if len(set(templates.values())) != len(templates):
-        raise ValueError("the two workloads require distinct templates")
+        raise ValueError("workloads require distinct templates")
     files[inputs / "images.csv"] = ("\n".join(rows) + "\n").encode()
     # Check all destinations before writing. Never replace an existing calibration.
     for path, data in files.items():
@@ -77,61 +95,33 @@ def stage(inputs, arch, cases, files, templates):
                 stream.write(data)
 
 
-def build_go_ts(inputs, arch, lock=None):
-    import experiment
-    checks = experiment.check_replay
-    cases, files, catalog = {}, {}, {}
-    if lock is not None and (lock["arch"] != arch or set(lock["images"]) != set(checks.GO_TS_CASES)):
-        raise ValueError("image lock does not match architecture or workloads")
-    for name, spec in checks.GO_TS_CASES.items():
-        key = spec["instance_id"]
-        ref = checks.reference(key)
-        raw = (inputs / f"{key}.replay.json").read_bytes()
-        files[BASE / "suite/traces" / f"{key}.json"] = convert(raw, spec, ref)
-        if lock is None:
-            continue
-        image = lock["images"][name]
-        if not re.fullmatch(r"[a-z0-9][a-z0-9._:/-]*@sha256:[0-9a-f]{64}", image):
-            raise ValueError(f"{name}: expected an immutable image reference")
-        cases[name] = dict(spec, images={arch: image})
-        catalog[key] = dict(instance_id=key, language=spec["language"], workdir=spec["workdir"],
-                            arch=ARCH[arch], commit=spec["source_commit"], image=image,
-                            digest=image.split("@")[1])
-    if lock is not None:
-        files[BASE / "prep/catalog.json"] = (json.dumps(catalog, indent=2, sort_keys=True) + "\n").encode()
-    return cases, files
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("inputs", type=Path, help="private input directory outside the checkout")
-    parser.add_argument("--arch", choices=ARCH, required=True)
-    parser.add_argument("--verify-only", action="store_true", help="check calibration files without writing")
-    parser.add_argument("--go-ts", action="store_true")
-    parser.add_argument("--image-lock", type=Path)
-    parser.add_argument("--httpexpect-template")
-    parser.add_argument("--sucrase-template")
-    parser.add_argument("--jdbc-template")
-    parser.add_argument("--refine-template")
+    parser.add_argument("inputs", type=Path, help="private directory containing cases.json and traces")
+    parser.add_argument("--arch", choices=ARCH, default=os.uname().machine)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--verify-only", action="store_true", help="check traces without writing")
+    mode.add_argument("--extract", action="store_true", help="also extract and seed all selected images")
     args = parser.parse_args()
     os.umask(0o077)
     try:
         inputs = args.inputs.resolve(strict=True)
         if inputs.is_relative_to(ROOT):
             raise ValueError("keep the private input directory outside the checkout")
-        if args.go_ts:
-            lock = json.loads(args.image_lock.read_text()) if args.image_lock else None
-            if not args.verify_only and lock is None:
-                parser.error("--go-ts staging requires --image-lock")
-            cases, files = build_go_ts(inputs, args.arch, lock)
-            if not cases:
-                print("Verified both Go and TS traces only. No platform image lock supplied.")
-        else:
-            cases, files = build(inputs, args.arch)
+        if args.arch not in ARCH or (args.extract and args.arch != os.uname().machine):
+            raise ValueError("unsupported architecture or cross-architecture extraction")
+        manifest = selection.load(inputs, ready=not args.verify_only)
+        cases, files = build(inputs, args.arch, manifest)
+        for name in manifest:
+            image = cases[name]["images"][args.arch] if name in cases else "trace only"
+            print(name, image, flush=True)
         if not args.verify_only:
-            stage(inputs, args.arch, cases, files, {name: getattr(args, name + "_template") for name in cases})
-        for name, spec in cases.items():
-            print(name, spec["images"][args.arch])
+            stage(inputs, args.arch, cases, files, {k: v["template"] for k, v in manifest.items()})
+        if args.extract:
+            ids = [case["instance_id"] for case in cases.values()]
+            subprocess.run([sys.executable, "-B", "suite/prepare.py", "extract", "--root", str(BASE), *ids],
+                           cwd=BASE, check=True, umask=0o022)
+            subprocess.run([sys.executable, "-B", "suite/seed.py", *ids], cwd=BASE, check=True, umask=0o022)
     except (KeyError, TypeError, ValueError, OSError) as error:
         parser.error(str(error))
 

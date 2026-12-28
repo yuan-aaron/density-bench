@@ -1,26 +1,80 @@
 # 单实例回放
 
-Java、Go 和 TypeScript 共用此目录的执行器。每台机器、每组负载使用独立的 Git 克隆和实验名，避免覆盖已准备的镜像清单。
+只编辑仓库外的 `$SINGLE_INPUTS/cases.json`。文件中有几个项目，就按书写顺序串行执行几个。命令行无需指定语言或项目。内置的四个项目可任意组合，每个项目都有固定的轨迹、镜像要求和验收规则。
 
-| 负载组 | 操作指南 | 配置 | 项目参数 |
-| --- | --- | --- | --- |
-| java | [Java](java.md) | [java.json](../../configs/single/java.json) | jdbc、refine |
-| go-ts | [Go 和 TypeScript](go-ts.md) | [go-ts.json](../../configs/single/go-ts.json) | httpexpect、sucrase |
+| 项目名 | 负载 | 准备说明 |
+| --- | --- | --- |
+| httpexpect | Go | [工具链和模块缓存](go-ts.md) |
+| sucrase | TypeScript | [Node 与 Yarn 离线依赖](go-ts.md) |
+| jdbc | Java | [JDBC 输入](java.md) |
+| refine | Java | [OpenRefine 输入](java.md) |
 
-两组都用 `SINGLE_INPUTS` 指定仓库外的输入目录。从仓库根目录调用 `runners/single/prepare_inputs.py`、`runners/single/run.py` 和 `runners/single/analyze.py`。Go 和 TS 在准备与分析时加 `--go-ts`，运行时按项目参数选择。执行顺序为 check、trial、measure。详见各组指南和[实验流程](../../docs/workflow.md)。
+## 从离线包开始
 
-## 从离线包校验 Go 和 TS
-
-将整个 density-bench-single 目录传到测试机的 /home 下。在新目录中执行一次以下命令。已有 repo 目录时先核对版本，保留旧实验记录。
+将整个 density-bench-single 目录传到测试机的 /home 下。先验包，再编辑本机清单。在新目录中执行一次以下命令。已有 repo 时请保留原实验，使用新目录解包。
 
 ```bash
 set -euo pipefail
 cd /home/density-bench-single
 sha256sum -c SHA256SUMS
 git clone -b feature/go-ts-single density-bench-single.bundle repo
-export SINGLE_INPUTS="$PWD/inputs/go-ts"
+export SINGLE_INPUTS="$PWD/inputs"
 cd repo
-python3 -B runners/single/prepare_inputs.py "$SINGLE_INPUTS" --go-ts --arch "$(uname -m)" --verify-only
+runner=runners/single
+python3 -B "$runner/prepare_inputs.py" "$SINGLE_INPUTS" --verify-only
+python3 -B "$runner/run.py" check preview --dry-run
 ```
 
-包内已放好两条原始轨迹，无需再创建或复制输入目录。完成[机器预检](../../docs/workflow.md)后，在同一 Shell 设置 `runner=runners/single` 和 `arch=$(uname -m)`，继续[锁定镜像和模板](go-ts.md#2-锁定镜像和模板)。离线包不含镜像或模板。
+包内附两条轨迹和[默认清单](../../configs/single/cases.json)，不含镜像或模板。只测一个项目时删去其他键。加入 Java 时，先在同一输入目录补齐对应原件和适用的 x86 参考。只做轨迹校验和预览时，各项目的值可以是空对象。
+
+```json
+{
+  "httpexpect": {},
+  "sucrase": {}
+}
+```
+
+## 准备测试机
+
+按[实验流程](../../docs/workflow.md)完成独占机器预检和环境快照。按[主机要求](java.md#开跑前)准备工具和平台，在本机清单中补齐每个项目的模板 ID。httpexpect、sucrase 另填本机架构的完整镜像引用。jdbc、refine 的镜像已按架构锁定，只填 template。下例演示混合项目，使用前替换示例值，摘要必须是 64 位小写十六进制数。
+
+```json
+{
+  "httpexpect": {"image": "registry.example/replay/httpexpect@sha256:<摘要>", "template": "tpl-example1"},
+  "jdbc": {"template": "tpl-example2"}
+}
+```
+
+在已授权的专用测试机上，以 root 在仓库根目录执行。确认本机 Docker 能按摘要读取所有镜像，模板已就绪。解包按清单自动选择项目。首次准备后清单即固定，改变项目、顺序、镜像或模板需另建实验和工作区。
+
+```bash
+: "${experiment:?恢复本机实验名}" "${CUBE_VERSION_FILE:?指定平台版本文件}"
+export SINGLE_INPUTS CUBE_VERSION_FILE
+test -s "perf-results/$experiment/preflight.json"
+test -s "$CUBE_VERSION_FILE"
+python3 -B "$runner/prepare_inputs.py" "$SINGLE_INPUTS" --extract
+gcc -O2 -static -o "$runner/meter" "$runner/meter.c"
+```
+
+## 分阶段运行
+
+每个阶段只执行一条命令。某项失败即停止，保留失败记录。空实例检查通过后才能试跑。试跑后核对关键命令、退出码和补丁，再启动正式测量。
+
+```bash
+python3 -B "$runner/run.py" check "$experiment"
+```
+
+```bash
+python3 -B "$runner/run.py" trial "$experiment"
+```
+
+```bash
+python3 -B "$runner/run.py" measure "$experiment"
+python3 -B "$runner/analyze.py" "$experiment"
+```
+
+汇总自动读取实验目录内保存的 cases.json。单机结果为 results/summary.csv 和 comparison.csv，按项目、环境及指标分行。两台机器的项目及顺序应相同，镜像和模板分别配置。将两个完整实验目录放在同一提交的 perf-results 下，执行以下命令，结果在首个实验的 results/pair-summary.csv 和 pair-comparison.csv。
+
+```bash
+python3 -B runners/single/analyze.py "$arm_experiment" --compare "$x86_experiment"
+```

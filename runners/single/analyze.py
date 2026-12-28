@@ -7,23 +7,30 @@ import math
 import statistics
 
 import experiment
-from experiment import ROOT, check_replay
+import selection
+from experiment import ROOT
 
 
-def summarize(work, commit, go_ts=False):
+def summarize(work, commit):
     raw = work / "raw"
     inputs = {"git_commit": commit,
               "preflight_sha256": hashlib.sha256((work / "preflight.json").read_bytes()).hexdigest()}
     rows = []
-    cases = check_replay.GO_TS_CASES if go_ts else check_replay.JAVA_CASES
-    for case, spec in cases.items():
+    manifest = selection.load(work)
+    inputs["projects"] = list(manifest)
+    for case, options in manifest.items():
+        spec = selection.CATALOG[case]
         inputs["workload"] = spec
         batch = experiment.require_stage(raw, "measure", case, inputs)
         plan = json.loads((batch / "plan.json").read_text())
         inputs.update({k: plan[k] for k in experiment.SHARED})
         locked = ("configured_sha256", "template", "image_sha256", "reference_sha256", "trace_sha256")
-        if go_ts:
+        if plan["template"] != options["template"]:
+            raise ValueError(f"{case}: template changed")
+        if "image" in options:
             locked += ("image_ref",)
+            if plan["image_ref"] != options["image"]:
+                raise ValueError(f"{case}: image changed")
         experiment.require_previous(raw, "measure", case, inputs | {k: plan[k] for k in locked})
         for env in experiment.ENVIRONMENTS:
             samples = {}
@@ -36,23 +43,21 @@ def summarize(work, commit, go_ts=False):
                 if not math.isclose(record["command_s"], seconds, rel_tol=1e-12):
                     raise ValueError(f"{path}: command total disagrees with steps")
                 metrics = {"command_s": record["command_s"]}
-                if go_ts:
-                    for key, value in experiment.breakdown(spec, steps).items():
-                        if not math.isclose(record[key], value, rel_tol=1e-12):
-                            raise ValueError(f"{path}: inconsistent {key}")
-                        metrics[key] = value
-                    for key in ("external_s", "setup_s", "postcheck_s", "cleanup_s", "lifecycle_s"):
-                        if not math.isfinite(record[key]) or record[key] < 0:
-                            raise ValueError(f"{path}: invalid {key}")
-                        metrics[key] = record[key]
+                for key, value in experiment.breakdown(spec, steps).items():
+                    if not math.isclose(record[key], value, rel_tol=1e-12):
+                        raise ValueError(f"{path}: inconsistent {key}")
+                    metrics[key] = value
+                for key in ("external_s", "setup_s", "postcheck_s", "cleanup_s", "lifecycle_s"):
+                    if not math.isfinite(record[key]) or record[key] < 0:
+                        raise ValueError(f"{path}: invalid {key}")
+                    metrics[key] = record[key]
                 if rep:
                     for key, value in metrics.items():
                         samples.setdefault(key, []).append(value)
             for metric, values in samples.items():
                 row = dict(case=case, environment=env, n=len(values),
                            median_s=statistics.median(values), sd_s=statistics.stdev(values))
-                if go_ts:
-                    row.update(arch=plan["arch"], language=spec["language"], metric=metric)
+                row.update(arch=plan["arch"], language=spec.get("language", "java"), metric=metric)
                 rows.append(row)
     return rows
 
@@ -94,24 +99,21 @@ def write(output, rows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("experiment")
-    parser.add_argument("--go-ts", action="store_true")
     parser.add_argument("--compare", metavar="SECOND_EXPERIMENT")
     args = parser.parse_args()
-    if args.compare and not args.go_ts:
-        parser.error("--compare requires --go-ts")
     work = experiment.directory(ROOT, args.experiment)
     commit = experiment.revision(ROOT)
-    rows = summarize(work, commit, args.go_ts)
+    rows = summarize(work, commit)
     results = work / "results"
-    if args.go_ts:
-        if args.compare:
-            rows.extend(summarize(experiment.directory(ROOT, args.compare), commit, True))
-        comparison = list(compare(rows))
-        stem = "go-ts-pair" if args.compare else "go-ts"
-        write(results / (stem + "-comparison.csv"), comparison)
-        write(results / (stem + "-summary.csv"), rows)
-    else:
-        write(results / "summary.csv", rows)
+    if args.compare:
+        other = experiment.directory(ROOT, args.compare)
+        if list(selection.load(work)) != list(selection.load(other)):
+            parser.error("both experiments must use the same projects in the same order")
+        rows.extend(summarize(other, commit))
+    comparison = list(compare(rows))
+    prefix = "pair-" if args.compare else ""
+    write(results / (prefix + "comparison.csv"), comparison)
+    write(results / (prefix + "summary.csv"), rows)
 
 
 if __name__ == "__main__":

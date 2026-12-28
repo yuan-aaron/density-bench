@@ -30,19 +30,21 @@
 向数据提供方取得下列文件，放在仓库外可写的专用目录。不要用同名精简轨迹替换校准原件。两项任务的步数、转换后校验值、源码提交、镜像和参考摘要见[负载配置](../../configs/single/java.json)。
 
 ```text
-density-bench-single/inputs/java/
+density-bench-single/inputs/
+├── cases.json
 ├── microsoft__mssql-jdbc-1838.replay.json
 ├── openrefine__openrefine-6161.replay.json
 └── x86-b/reference/                         # 仅 x86_64 需要
-    ├── microsoft__mssql-jdbc-1838.json
+    ├── cases.json
+├── microsoft__mssql-jdbc-1838.json
     └── openrefine__openrefine-6161.json
 ```
 
-ARM 参考随冻结数据集提供。将 `SINGLE_INPUTS` 换成实际输入目录的绝对路径。先在不连接平台的情况下核对输入。准备机与目标机架构不同时，把 `arch` 显式设为 `x86_64` 或 `aarch64`。验证成功后输出两个项目的镜像引用。
+先在输入目录的 cases.json 中写入 `{"jdbc": {}, "refine": {}}`，也可按[统一清单](README.md)只选一项或混排其他项目。以下以两项 Java 为例。ARM 参考随冻结数据集提供。将 `SINGLE_INPUTS` 换成实际输入目录的绝对路径。先在不连接平台的情况下核对输入。准备机与目标机架构不同时，把 `arch` 显式设为 `x86_64` 或 `aarch64`。验证成功后输出两个项目的镜像引用。
 
 ```bash
 set -euo pipefail
-export SINGLE_INPUTS="$HOME/density-bench-single/inputs/java"
+export SINGLE_INPUTS="$HOME/density-bench-single/inputs"
 arch="$(uname -m)"
 python3 -B runners/single/prepare_inputs.py "$SINGLE_INPUTS" --arch "$arch" --verify-only
 ```
@@ -55,14 +57,13 @@ python3 -B runners/single/prepare_inputs.py "$SINGLE_INPUTS" --arch "$arch" --ve
 
 两个模板 ID 须不同，均以 `tpl-` 开头，余下字符限英文字母、数字、下划线或短横线。使用平台安装记录提供的版本文件，首行须为实际部署版本。准备脚本不联网，不创建沙箱，也不覆盖内容不同的目标文件。若工作区已用于其他负载，请使用新的克隆。
 
+在 cases.json 中填写各自的实际模板 ID，例如 `{"jdbc":{"template":"tpl-example1"},"refine":{"template":"tpl-example2"}}`。
+
 ```bash
-: "${JDBC_TEMPLATE:?填写 JDBC 模板 ID}" "${REFINE_TEMPLATE:?填写 OpenRefine 模板 ID}"
 : "${CUBE_VERSION_FILE:?指定首行记录部署版本的文件}"
 export CUBE_VERSION_FILE
 test -s "$CUBE_VERSION_FILE"
-arch="$(uname -m)"
-python3 -B runners/single/prepare_inputs.py "$SINGLE_INPUTS" --arch "$arch" \
-  --jdbc-template "$JDBC_TEMPLATE" --refine-template "$REFINE_TEMPLATE"
+python3 -B runners/single/prepare_inputs.py "$SINGLE_INPUTS"
 ```
 
 脚本在输入目录生成 `images.csv`，在 `runners/density-native/` 内生成 `prep/catalog.json`、`suite/traces/` 两份转换轨迹及适用的 x86 参考文件。它先按架构验证参考文件，再核对原件和转换后的完整摘要。模板与镜像在目标机上的实际状态仍需在空实例检查时核实。
@@ -84,15 +85,10 @@ python3 -c 'import sys, importlib.metadata as m; assert sys.version_info[:2] == 
 git rev-parse HEAD
 ```
 
-核对组号 50700 和用户号 53049 未占用。解包复用既有工具，显式指定两项任务。该步骤创建临时 Docker 容器用于导出文件系统，结束时移除。若失败，请保留诊断记录，在新工作区排除问题后重试。
+核对组号 50700 和用户号 53049 未占用。解包复用既有工具，从清单读取任务。该步骤创建临时 Docker 容器用于导出文件系统，结束时移除。若失败，请保留诊断记录，在新工作区排除问题后重试。
 
 ```bash
-(
-  cd runners/density-native
-  cases=(microsoft__mssql-jdbc-1838 openrefine__openrefine-6161)
-  python3 -B suite/prepare.py extract --root "$PWD" "${cases[@]}"
-  python3 -B suite/seed.py "${cases[@]}"
-)
+python3 -B runners/single/prepare_inputs.py "$SINGLE_INPUTS" --extract
 ```
 
 确认 `bases/` 下有两份文件系统、`prep/configured/` 下有两份配置。准备与测量之间不要变更代码、输入或模板。
@@ -105,22 +101,19 @@ git rev-parse HEAD
 
 ```sh
 gcc -O2 -static -o runners/single/meter runners/single/meter.c
-python3 -B runners/single/run.py check jdbc "$experiment"
-python3 -B runners/single/run.py check refine "$experiment"
+python3 -B runners/single/run.py check "$experiment"
 ```
 
 **2. 试跑。** 两项空实例检查均通过后执行。每个环境回放一次。核对 JDBC 第 34 步构建成功，OpenRefine 第 41、42 步输出正常，确认编译产物、管道状态及补丁与参考一致。
 
 ```sh
-python3 -B runners/single/run.py trial jdbc "$experiment"
-python3 -B runners/single/run.py trial refine "$experiment"
+python3 -B runners/single/run.py trial "$experiment"
 ```
 
 **3. 正式测量。** 两项试跑都通过并完成复核后执行。每个项目各环境预热 1 次，再按三种环境的 6 种顺序各执行 1 轮。
 
 ```sh
-python3 -B runners/single/run.py measure jdbc "$experiment"
-python3 -B runners/single/run.py measure refine "$experiment"
+python3 -B runners/single/run.py measure "$experiment"
 ```
 
 在全部阶段为 `run.py` 追加 `--qemu PID START_TICKS` 可监控已确认的背景虚拟机。连续三个一秒区间占用超过一个 CPU 时停止。在实验目录创建 `STOP` 文件可请求停止。每批前后核对快照。客体挂钟偏移变化超过往返误差加 50 毫秒，或逐步挂钟与单调时钟差值波动超过 50 毫秒，均判无效。

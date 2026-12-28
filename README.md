@@ -6,6 +6,8 @@
 
 ## 选择入口
 
+[单实例统一入口](runners/single/README.md)按输入目录的 `cases.json` 依次运行所选项目，可混排不同语言。
+
 | 任务 | 从哪里开始 | 适用范围 |
 | --- | --- | --- |
 | 在电脑上复核已发布的数字 | [数据集复算说明](datasets/arm-a-java-quota-20261225/HOWTO.md) | Python 3 即可，无需测试机 |

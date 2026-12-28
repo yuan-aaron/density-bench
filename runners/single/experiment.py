@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT / "experiment-checks"))
 import check_replay
 from env_snapshot import VOLATILE
 
-SHARED = ("git_commit", "preflight_sha256", "arch", "platform", "qemu", "snapshot_sha256")
+SHARED = ("projects", "git_commit", "preflight_sha256", "arch", "platform", "qemu", "snapshot_sha256")
 
 ENVIRONMENTS = ("native", "container", "sandbox")
 # Warmup, then each permutation of the three environments once.
@@ -64,10 +64,13 @@ def require_stage(raw, stage, case, inputs):
 
 
 def require_previous(raw, mode, case, inputs):
-    """Both workloads must pass each earlier stage on the same host and revision."""
+    """All selected workloads must pass each earlier stage on the same host and revision."""
     shared = {key: inputs[key] for key in SHARED}
-    cases = check_replay.GO_TS_CASES if case in check_replay.GO_TS_CASES else check_replay.JAVA_CASES
-    for name, spec in cases.items():
+    catalog = check_replay.JAVA_CASES | check_replay.GO_TS_CASES
+    if case not in inputs["projects"]:
+        raise ValueError("project missing from experiment")
+    for name in inputs["projects"]:
+        spec = catalog[name]
         expected = inputs if name == case else dict(shared, workload=spec)
         require_stage(raw, "check", name, expected)
         if mode == "measure":
