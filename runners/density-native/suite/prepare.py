@@ -76,8 +76,8 @@ def catalog(repo, arch):
     with (repo / "swerebench-offline-replays-master/verified-135/manifest.csv").open() as f:
         rows = {r["image_" + label]: r for r in csv.DictReader(f)}
     suite = Path(__file__).resolve().parent
-    cases = json.loads((suite.parents[2] / "configs/single/java.json").read_text())
-    java = {item["instance_id"]: item["images"][machine] for item in cases.values()}
+    cases = json.loads((suite.parents[2] / "configs/single/workloads.json").read_text())
+    java = {item["instance_id"]: item["images"][machine] for item in cases.values() if item["language"] == "java"}
     settings = hashlib.sha256((suite / "settings.xml").read_bytes()).hexdigest()
     out = {}
     for image in images:

@@ -14,13 +14,11 @@ ROOT = REPO / "perf-results/native55"
 sys.path.insert(0, str(REPO / "runners/density-native/suite"))
 import validate
 
-JAVA_CASES = json.loads((REPO / "configs/single/java.json").read_text())
-GO_TS_CASES = json.loads((REPO / "configs/single/go-ts.json").read_text())
-JAVA = {spec["instance_id"]: spec for spec in JAVA_CASES.values()}
-CATALOG = JAVA_CASES | GO_TS_CASES
+CATALOG = json.loads((REPO / "configs/single/workloads.json").read_text())
+JAVA = {spec["instance_id"]: spec for spec in CATALOG.values() if spec["language"] == "java"}
 LIMITS = {spec["instance_id"]: {int(i): t for i, t in spec["min_seconds"].items()}
           for spec in CATALOG.values()}
-LOCK = {spec["instance_id"]: spec["seed_sha256"] for spec in GO_TS_CASES.values()}
+LOCK = {spec["instance_id"]: spec["seed_sha256"] for spec in CATALOG.values() if "seed_sha256" in spec}
 
 
 def reference(case, batch=None):
@@ -143,7 +141,7 @@ def check(path):
             errors.append("unexpected step count")
         if (run["classes"], run["runtime_jars"]) != (spec["artifacts"]["classes"], spec["artifacts"]["runtime_jars"]):
             errors.append("unexpected compiler output")
-        if case == JAVA_CASES["jdbc"]["instance_id"]:
+        if case == CATALOG["jdbc"]["instance_id"]:
             log = (path / "commands.log").read_text()
             step = min(LIMITS[case])
             if "BUILD SUCCESS" not in log.partition(f"### step {step}\n")[2].partition(f"### step {step+1}\n")[0]:

@@ -29,7 +29,7 @@ cp "$REPLAYS"/{gavv__httpexpect-230,alangpierce__sucrase-800,alecthomas__kong-16
 python3 -B "$runner/prepare_inputs.py" "$SINGLE_INPUTS" --arch "$arch" --verify-only
 ```
 
-未填镜像时仅校验原件及去掉末尾 submit 的转换轨迹。使用 [配置](../../configs/single/go-ts.json) 中的步骤号和摘要。
+未填镜像时仅校验原件及去掉末尾 submit 的转换轨迹。使用 [配置](../../configs/single/workloads.json) 中的步骤号和摘要。
 
 ## 2. 锁定镜像和模板
 

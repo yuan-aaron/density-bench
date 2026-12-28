@@ -63,7 +63,7 @@ class ExperimentTests(unittest.TestCase):
         sample.mkdir()
         (sample / "result.json").write_text('{"plan_sha256": "other-plan"}')
         with self.assertRaisesRegex(ValueError, "another batch"):
-            experiment.verify_run(sample, "trial", experiment.check_replay.JAVA_CASES["jdbc"], "native", 0)
+            experiment.verify_run(sample, "trial", experiment.check_replay.CATALOG["jdbc"], "native", 0)
 
     def test_private_data_cannot_redirect_the_output(self):
         for name in ("../other", "/tmp", "native55"):

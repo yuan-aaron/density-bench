@@ -66,11 +66,10 @@ def require_stage(raw, stage, case, inputs):
 def require_previous(raw, mode, case, inputs):
     """All selected workloads must pass each earlier stage on the same host and revision."""
     shared = {key: inputs[key] for key in SHARED}
-    catalog = check_replay.JAVA_CASES | check_replay.GO_TS_CASES
     if case not in inputs["projects"]:
         raise ValueError("project missing from experiment")
     for name in inputs["projects"]:
-        spec = catalog[name]
+        spec = check_replay.CATALOG[name]
         expected = inputs if name == case else dict(shared, workload=spec)
         initial = {k: v for k, v in expected.items() if k != "baseline_sha256"}
         if "seed_sha256" in initial:

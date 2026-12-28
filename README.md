@@ -33,7 +33,7 @@ python3 -B analyze.py
 
 ## 代码和数据如何分工
 
-- [runners/](runners/) 按场景维护执行器。[Java 配置](configs/single/java.json)和 [Go、TS 配置](configs/single/go-ts.json)由单实例执行器和[工作量检查器](experiment-checks/check_replay.py)共同读取。两种裸机回放共用[逐步校验代码](runners/density-native/suite/validate.py)。
+- [runners/](runners/) 按场景维护执行器。[统一负载配置](configs/single/workloads.json)由单实例执行器和[工作量检查器](experiment-checks/check_replay.py)共同读取。两种裸机回放共用[逐步校验代码](runners/density-native/suite/validate.py)。
 - [experiment-checks/](experiment-checks/) 提供目标机预检、每批环境快照和工作量核验。[历史参考](perf-results/native55/kp/reference/)保留在原路径。
 - 新实验的卡片、环境快照和原始记录只存本地。[datasets/](datasets/) 只收经审核、可公开复算的数据。请勿在冻结数据集里开发执行器。
 - [Java 输入与复跑步骤](runners/single/java.md#输入对应关系)在本仓库维护。镜像按架构和摘要选择，另需校准轨迹、依赖包及测试平台。

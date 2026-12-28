@@ -15,6 +15,9 @@ import selection
 from experiment import check_replay as checks
 
 
+GO_TS_CASES = {name: spec for name, spec in checks.CATALOG.items() if spec["language"] in ("go", "ts")}
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -27,8 +30,8 @@ class SingleTests(unittest.TestCase):
     def test_arch_and_image_locks(self):
         with tempfile.TemporaryDirectory() as tmp:
             inputs = Path(tmp)
-            manifest = {name: {} for name in checks.GO_TS_CASES}
-            for name, spec in checks.GO_TS_CASES.items():
+            manifest = {name: {} for name in GO_TS_CASES}
+            for name, spec in GO_TS_CASES.items():
                 ref = checks.reference(spec["instance_id"])
                 self.assertEqual(ref["steps"], spec["steps"])
                 for step in checks.LIMITS[spec["instance_id"]]:
@@ -40,7 +43,7 @@ class SingleTests(unittest.TestCase):
             with patch.object(prepare_inputs, "convert", return_value=b"trace"):
                 for arch, platform in prepare_inputs.ARCH.items():
                     images = {name: "demo/" + name + "@sha256:" + digest(name.encode())
-                              for name in checks.GO_TS_CASES}
+                              for name in GO_TS_CASES}
                     write(inputs / "cases.json", {k: dict(image=v, template="tpl-"+k) for k, v in images.items()})
                     cases, files = prepare_inputs.build(inputs, arch, selection.load(inputs))
                     self.assertEqual(set(cases), set(images))
@@ -52,7 +55,7 @@ class SingleTests(unittest.TestCase):
                         selection.load(inputs)
 
     def test_steps_are_disjoint(self):
-        for spec in checks.GO_TS_CASES.values():
+        for spec in GO_TS_CASES.values():
             rows = [dict(step=i, seconds=1) for i in range(1, spec["steps"] + 1)]
             self.assertEqual(sum(experiment.breakdown(spec, rows).values()), spec["steps"])
         with self.assertRaises(ValueError):
@@ -63,7 +66,7 @@ class SingleTests(unittest.TestCase):
             batch = Path(tmp)
             path = batch / "native-1"
             path.mkdir()
-            spec = checks.GO_TS_CASES["httpexpect"]
+            spec = GO_TS_CASES["httpexpect"]
             key = spec["instance_id"]
             ref = checks.reference(key)
             ref.update(patch_sha256=digest(b"diff"), artifact_sha256=digest(b"patch"))
@@ -135,13 +138,13 @@ class SingleTests(unittest.TestCase):
             write(work / "preflight.json", {})
             write(work / "approved.json", {})
             image = "demo@sha256:" + "a"*64
-            write(work / "cases.json", {k: dict(image=image, template="tpl-"+k) for k in checks.GO_TS_CASES})
-            for name, spec in checks.GO_TS_CASES.items():
+            write(work / "cases.json", {k: dict(image=image, template="tpl-"+k) for k in GO_TS_CASES})
+            for name, spec in GO_TS_CASES.items():
                 batch = work / "raw" / ("measure-" + name)
                 batch.mkdir(parents=True)
                 plan = dict(experiment=work.name, mode="measure", case=name, workload=spec,
                             git_commit="test", preflight_sha256=digest(b"{}"), arch="aarch64",
-                            platform="test", qemu=None, snapshot_sha256="test", image_ref=image, projects=list(checks.GO_TS_CASES),
+                            platform="test", qemu=None, snapshot_sha256="test", image_ref=image, projects=list(GO_TS_CASES),
                             seed_sha256="", baseline_sha256=digest(b"{}"), configured_sha256="", template="tpl-"+name, image_sha256="", reference_sha256="",
                             trace_sha256=spec["trace_sha256"])
                 write(batch / "plan.json", plan)
