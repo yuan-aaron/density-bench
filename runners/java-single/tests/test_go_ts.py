@@ -1,0 +1,167 @@
+"""Offline checks with synthetic command output. Never execute private traces."""
+import hashlib
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import analyze
+import experiment
+import prepare_inputs
+from experiment import check_replay as checks
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def write(path, data):
+    path.write_text(json.dumps(data))
+
+
+class SingleTests(unittest.TestCase):
+    def test_arch_and_image_locks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            inputs = Path(tmp)
+            with self.assertRaisesRegex(ValueError, "architecture"):
+                prepare_inputs.build_go_ts(inputs, "x86_64", {"arch": "aarch64"})
+            for name, spec in checks.GO_TS_CASES.items():
+                ref = checks.reference(spec["instance_id"])
+                self.assertEqual(ref["steps"], spec["steps"])
+                for step in checks.LIMITS[spec["instance_id"]]:
+                    self.assertTrue(ref["pipelines"][step - 1])
+                    self.assertFalse(any(ref["pipelines"][step - 1]))
+                (inputs / (spec["instance_id"] + ".replay.json")).write_bytes(b"bad")
+            with self.assertRaisesRegex(ValueError, "original trace"):
+                prepare_inputs.build_go_ts(inputs, "aarch64")
+            with patch.object(prepare_inputs, "convert", return_value=b"trace"):
+                for arch, platform in prepare_inputs.ARCH.items():
+                    images = {name: "demo/" + name + "@sha256:" + digest(name.encode())
+                              for name in checks.GO_TS_CASES}
+                    lock = dict(arch=arch, images=images)
+                    cases, files = prepare_inputs.build_go_ts(inputs, arch, lock)
+                    self.assertEqual(set(cases), set(images))
+                    catalog = json.loads(files[prepare_inputs.BASE / "prep/catalog.json"])
+                    self.assertEqual({v["arch"] for v in catalog.values()}, {platform})
+                    self.assertTrue(all("settings_sha256" not in v for v in catalog.values()))
+                    images["sucrase"] = "demo:latest"
+                    with self.assertRaisesRegex(ValueError, "immutable"):
+                        prepare_inputs.build_go_ts(inputs, arch, lock)
+
+    def test_steps_are_disjoint(self):
+        for spec in checks.GO_TS_CASES.values():
+            rows = [dict(step=i, seconds=1) for i in range(1, spec["steps"] + 1)]
+            self.assertEqual(sum(experiment.breakdown(spec, rows).values()), spec["steps"])
+        with self.assertRaises(ValueError):
+            experiment.breakdown(dict(steps=2, groups={"one": [1], "two": [1]}), [])
+
+    def test_quota_checks_artifacts_and_nonfinal_pipeline_status(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            batch = Path(tmp)
+            path = batch / "native-1"
+            path.mkdir()
+            spec = checks.GO_TS_CASES["httpexpect"]
+            key = spec["instance_id"]
+            ref = checks.reference(key)
+            ref.update(patch_sha256=digest(b"diff"), artifact_sha256=digest(b"patch"))
+            raw = json.dumps(ref).encode()
+            (batch / "reference.json").write_bytes(raw)
+            pinned = "sha256:" + "a" * 64
+            plan = dict(policy="quota", arch="x86_64", case="httpexpect", workload=spec,
+                        source_sha256=ref["source_sha256"], reference_sha256=digest(raw),
+                        trace_sha256=spec["trace_sha256"], image_sha256=pinned, image_ref="demo@" + pinned)
+            write(batch / "plan.json", plan)
+            run = dict(ref, policy="quota", image=pinned, valid=True,
+                       plan_sha256=digest((batch / "plan.json").read_bytes()))
+            del run["launcher_rc"]
+            write(path / "result.json", run)
+            (path / "changes.diff").write_bytes(b"diff")
+            (path / "submitted.patch").write_bytes(b"patch")
+            steps = [dict(step=i+1, exit_code=rc, pipeline=run["pipelines"][i], seconds=3,
+                          timeout=False, stdout_bytes=run["stdout_sizes"][i])
+                     for i, rc in enumerate(run["codes"])]
+            (path / "steps.jsonl").write_text("".join(json.dumps(s)+"\n" for s in steps))
+            with patch.object(checks, "ROOT", batch), patch.dict(checks.LOCK, {key: digest(raw)}):
+                (batch / "kp/reference").mkdir(parents=True)
+                (batch / "kp/reference" / (key + ".json")).write_bytes(raw)
+                self.assertEqual(checks.check(path), [])
+                (path / "changes.diff").write_bytes(b"changed")
+                self.assertTrue(checks.check(path))
+                (path / "changes.diff").write_bytes(b"diff")
+                run["pipelines"][96][0] = 1
+                write(path / "result.json", run)
+                self.assertIn("pipeline change", checks.check(path))
+                write(batch / "plan.json", dict(plan, image_ref="different"))
+                with self.assertRaisesRegex(ValueError, "image"):
+                    checks.check(path)
+
+    def test_comparison_uses_native_and_container_baselines(self):
+        rows = [dict(language="go", case="httpexpect", metric="command_s", arch=arch,
+                     environment=env, median_s=value * factor)
+                for arch, factor in (("aarch64", 2), ("x86_64", 1))
+                for env, value in zip(experiment.ENVIRONMENTS, (10, 12, 15))]
+        result, = analyze.compare(rows)
+        self.assertEqual(result["aarch64_sandbox_vs_native_pct"], 50)
+        self.assertEqual(result["x86_64_sandbox_vs_container_pct"], 25)
+        self.assertEqual(result["sandbox_arm_vs_x86_pct"], 100)
+        with self.assertRaises(ValueError):
+            list(analyze.compare(rows + rows))
+
+    def test_long_payload_and_pipeline_capture(self):
+        import subprocess
+        import payload
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            meter = root / "meter"
+            meter.touch()
+            trace = dict(language="ts", workdir="/sucrase",
+                         steps=[dict(action="true | false | true")] * 132)
+            directory = payload.prepare(root, trace, {}, meter)
+            self.assertTrue((directory / "quota.cjs").exists())
+            entry = (directory / "entry").read_text()
+            self.assertIn("|131|132)", entry)
+            self.assertNotIn("|133", entry)
+            result = subprocess.run(["bash", directory / "132"], text=True, capture_output=True, check=True)
+            self.assertIn("__REPLAY_PIPE__0 1 0", result.stderr)
+
+    def test_full_summary_excludes_warmup_and_rechecks_totals(self):
+        # Simulate the two stage gates separately from per-run validation.
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            write(work / "preflight.json", {})
+            for name, spec in checks.GO_TS_CASES.items():
+                batch = work / "raw" / ("measure-" + name)
+                batch.mkdir(parents=True)
+                plan = dict(experiment=work.name, mode="measure", case=name, workload=spec,
+                            git_commit="test", preflight_sha256=digest(b"{}"), arch="aarch64",
+                            platform="test", qemu=None, snapshot_sha256="test", image_ref="test",
+                            configured_sha256="", template="", image_sha256="", reference_sha256="",
+                            trace_sha256=spec["trace_sha256"])
+                write(batch / "plan.json", plan)
+                write(batch / "verified.json", {"valid": True})
+                for file in ("before.json", "after.json"):
+                    write(batch / file, {})
+                for env in experiment.ENVIRONMENTS:
+                    for rep in range(7):
+                        folder = batch / f"{env}-{rep}"
+                        folder.mkdir()
+                        steps = [dict(step=i+1, seconds=rep or 100) for i in range(spec["steps"])]
+                        (folder / "steps.jsonl").write_text("".join(json.dumps(s)+"\n" for s in steps))
+                        record = dict(plan_sha256=digest((batch / "plan.json").read_bytes()),
+                                      phase="measure" if rep else "warmup", instance_id=spec["instance_id"],
+                                      environment=env, rep=rep, command_s=spec["steps"] * (rep or 100),
+                                      external_s=4, setup_s=3, postcheck_s=1, cleanup_s=1, lifecycle_s=9,
+                                      **experiment.breakdown(spec, steps))
+                        write(folder / "result.json", record)
+            with patch.object(experiment, "require_previous"), patch.object(checks, "check", return_value=[]):
+                rows = analyze.summarize(work, "test", True)
+                self.assertEqual({r["n"] for r in rows}, {6})
+                self.assertEqual({r["median_s"] for r in rows if r["metric"] == "command_s"},
+                                 {3.5 * 97, 3.5 * 132})
+                write(folder / "result.json", dict(record, tsc_s=0))
+                with self.assertRaisesRegex(ValueError, "inconsistent tsc"):
+                    analyze.summarize(work, "test", True)

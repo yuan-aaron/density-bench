@@ -1,4 +1,4 @@
-"""Keep all phases of a local Java experiment on the same reviewed inputs."""
+"""Keep all phases of a local single-instance experiment on the same reviewed inputs."""
 import hashlib
 import json
 import re
@@ -66,7 +66,8 @@ def require_stage(raw, stage, case, inputs):
 def require_previous(raw, mode, case, inputs):
     """Both workloads must pass each earlier stage on the same host and revision."""
     shared = {key: inputs[key] for key in SHARED}
-    for name, spec in check_replay.JAVA_CASES.items():
+    cases = check_replay.GO_TS_CASES if case in check_replay.GO_TS_CASES else check_replay.JAVA_CASES
+    for name, spec in cases.items():
         expected = inputs if name == case else dict(shared, workload=spec)
         require_stage(raw, "check", name, expected)
         if mode == "measure":
@@ -87,3 +88,20 @@ def verify_run(path, phase, spec, env, rep):
     if errors:
         raise ValueError(f"{path}: {errors}")
     return record
+
+
+def breakdown(spec, rows):
+    """Disjoint step sets refer to the SHA-locked command sequence."""
+    groups = spec.get("groups")
+    if groups is None:
+        groups = {"maven": list(map(int, spec["maven_min_seconds"]))}
+    index = {}
+    for group, numbers in groups.items():
+        for number in numbers:
+            if number in index or not 1 <= number <= spec["steps"]:
+                raise ValueError(f"invalid or repeated step {number}")
+            index[number] = group
+    totals = {name + "_s": 0.0 for name in [*groups, "other"]}
+    for row in rows:
+        totals[index.get(row["step"], "other") + "_s"] += row["seconds"]
+    return totals

@@ -5,15 +5,18 @@ umask 022
 root=$1
 kind=$2
 project=$(cat "$root/runner/workdir")
-[[ $project == /mssql-jdbc || $project == /OpenRefine ]] || exit 15
+case "$project" in
+    /mssql-jdbc|/OpenRefine) java=yes ;;
+    /httpexpect|/sucrase) java=no ;;
+    *) exit 15 ;;
+esac
 project=${project#/}
 scratch=$root/java-memory
 test ! -e "$scratch"
 test ! -L "$scratch"
 for sub in "$project" root tmp; do
-  test -d "$root/$sub" && test ! -L "$root/$sub"
+  [[ -d "$root/$sub" && ! -L "$root/$sub" ]]
 done
-test "$(readlink "$root/testbed")"  = "/$project"
 if [[ -z $root ]]; then
     # Root changes are confined to a newly created disposable guest or OCI rootfs.
     if [[ $kind == sandbox ]]; then
@@ -33,13 +36,19 @@ if [[ -z $root ]]; then
     chown 53049:50700 /
     chmod u+rwx /
 fi
+if [[ $java == no && -z $root && ! -e /testbed && ! -L /testbed ]]; then
+    ln -sT "/$project" /testbed
+fi
+test "$(readlink "$root/testbed")"  = "/$project"
 if [[ $kind == container ]];then
     src=/seed
 else
     if [[ $root != "" ]]; then
         [[ $kind == native && $root == */.overlay.*/root && ! /proc/self/ns/mnt -ef /proc/1/ns/mnt ]] || exit 24
     fi
-    test -d "$root/root/.m2" && test ! -L "$root/root/.m2"
+    if [[ $java == yes ]]; then
+        [[ -d "$root/root/.m2" && ! -L "$root/root/.m2" ]]
+    fi
     mkdir -m 700 "$scratch" "$scratch/project" "$scratch/home"
     mount --bind "$root/$project" "$scratch/project"
     mount --bind "$root/root" "$scratch/home"
@@ -53,7 +62,11 @@ for sub in "$project" root tmp;do
 done
 chmod 1777 "$root/tmp"
 cp -a -- "$src/project/." "$root/$project/"
-cp -a -- "$src/home/.m2" "$src/home/.profile" "$src/home/.bashrc" "$root/root/"
+if [[ $java == yes ]]; then
+    cp -a -- "$src/home/.m2" "$src/home/.profile" "$src/home/.bashrc" "$root/root/"
+else
+    cp -a -- "$src/home/." "$root/root/"
+fi
 for sub in "$project" root; do
     chown -hR 53049:50700 "$root/$sub"
     chmod -R u+rwX,go-rwx "$root/$sub"

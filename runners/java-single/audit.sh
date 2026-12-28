@@ -15,7 +15,9 @@ else
     mjdk=/opt/java/openjdk
     extra=(/usr/bin/python3)
 fi
-for d in "$project" /tmp /root/.m2 ;do
+home=/root/.m2
+if [[ $project == /httpexpect || $project == /sucrase ]]; then home=/root; fi
+for d in "$project" /tmp "$home"; do
     test "$(stat -f -c %T "$d")" = tmpfs
     test -w "$d"
     printf 'mount_%s=tmpfs\n' "$d"
@@ -56,6 +58,35 @@ if [[ $k == before ]];then
     find . -path ./.git -prune -o -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1
     printf 'git_status_sha256='
     git status --porcelain | sha256sum | cut -d' ' -f1
+    if [[ $home == /root ]]; then
+        printf 'python='; python3 --version
+        if [[ $project == /httpexpect ]]; then
+            test "$GOPROXY" = off && test "$GOTOOLCHAIN" = local || exit 18
+            test "$GOFLAGS" = -p=2
+            printf 'parallelism=%s\n' "$GOMAXPROCS"
+            printf 'runtime='; go version
+            deps=("$(go env GOMODCACHE)")
+            tools=(go)
+        else
+            test "$(node -v)" = v20.20.2
+            test "$(yarn --version)" = 1.22.22
+            test "$(npm config get offline)" = true
+            test -x node_modules/.bin/mocha
+            test -x node_modules/.bin/tsc
+            printf 'parallelism='
+            node -e 'const os=require("os"); if(os.cpus().length!==2) process.exit(1); console.log(os.availableParallelism())'
+            printf 'runtime=%s npm=%s yarn=%s\n' "$(node -v)" "$(npm -v)" "$(yarn --version)"
+            deps=(node_modules /opt/yarn-mirror /root/.cache/yarn/v6)
+            tools=(node npm yarn)
+            grep -q -- --offline "$(command -v yarn)"
+        fi
+        printf 'tools_sha256='
+        for tool in "${tools[@]}"; do sha256sum "$(command -v "$tool")"; done | sha256sum | cut -d' ' -f1
+        for dep in "${deps[@]}"; do test -d "$dep"; done
+        printf 'deps_sha256='
+        find "${deps[@]}" -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1
+        exit 0
+    fi
     printf 'jar_count=%s\n' "$(find /root/.m2/repository -name '*.jar' -type f | wc -l)"
     printf 'jar_sha256='
     find /root/.m2/repository -name '*.jar' -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1
@@ -86,6 +117,12 @@ else
     printf 'patch_sha256='
     git diff --no-ext-diff --no-color --no-renames --full-index --binary HEAD -- | sha256sum | cut -d' ' -f1
     printf 'artifact_sha256='; sha256sum patch.txt | cut -d' ' -f1
+    if [[ $home == /root ]]; then
+        printf 'patch_base64='
+        git diff --no-ext-diff --no-color --no-renames --full-index --binary HEAD -- | base64 -w0
+        printf '\nartifact_base64='; base64 -w0 patch.txt; printf '\n'
+        exit 0
+    fi
     printf 'classes=%s\n' "$(find "$target" -type f -name '*.class' | wc -l)"
     if [[ $project == /OpenRefine ]]; then
         printf 'runtime_jars=%s\n' "$(find main/webapp/WEB-INF/lib -name '*.jar' -type f | wc -l)"

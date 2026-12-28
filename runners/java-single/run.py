@@ -1,8 +1,9 @@
-"""Run one Java trace serially on a prepared Linux host, using the shared workload configuration."""
-import argparse,secrets,csv,fcntl,hashlib,importlib.metadata,io,json,os,re,select,shlex,shutil
+"""Run one calibrated trace serially on a prepared Linux host, using the shared workload configuration."""
+import argparse,base64,secrets,csv,fcntl,hashlib,importlib.metadata,io,json,os,re,select,shutil
 import subprocess,sys,tarfile,threading,time,urllib.request
 from pathlib import Path
 import experiment
+from payload import prepare
 from experiment import ROOT, check_replay
 
 HERE=Path(__file__).resolve().parent
@@ -10,7 +11,7 @@ BASE=ROOT/"runners/density-native"
 SNAPSHOT=ROOT/"experiment-checks/env_snapshot.py"
 
 
-cases=check_replay.JAVA_CASES
+cases=check_replay.JAVA_CASES | check_replay.GO_TS_CASES
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument("mode",choices=("check","trial","measure"))
 parser.add_argument("case",choices=cases)
@@ -33,14 +34,19 @@ MEMS=observer.MEMS
 ARMS=experiment.ENVIRONMENTS
 case=cases[args.case]
 KEY,ALIAS,PROJECT=case["instance_id"],case["image_case"],case["workdir"]
-STEPS,JARS,TRACE_SHA=case["steps"],case["input_jars"],case["trace_sha256"]
-MAVEN=sorted(check_replay.LIMITS[KEY])
+STEPS,JARS,TRACE_SHA=case["steps"],case.get("input_jars"),case["trace_sha256"]
+LANGUAGE=case.get("language","java")
+JAVA=LANGUAGE=="java"
+CRITICAL=sorted(check_replay.LIMITS[KEY])
+MAVEN=CRITICAL if JAVA else []
 JDBC=(args.case=="jdbc")
-OLD=Path(os.environ["JAVA_SETTINGS_BASE"]).resolve(strict=True)
+OLD=Path(os.environ["JAVA_SETTINGS_BASE" if JAVA else "SINGLE_INPUTS"]).resolve(strict=True)
 SOURCE=BASE/"suite/traces"/(KEY+".json")
 INFO=BASE/"prep/configured"/(KEY+".json")
 REF=(BASE/"x86-b/reference"/(KEY+".json") if arch=="x86_64" else
      ROOT/"datasets/arm-a-java-quota-20261225/raw/quota"/args.case/"reference.json")
+if not JAVA:
+    REF=check_replay.ROOT/"kp/reference"/(KEY+".json")
 CPUS="0-383"
 UID=53049
 freq=sorted(Path("/sys/devices/system/cpu/cpufreq").glob("policy[0-9]*"))
@@ -131,16 +137,25 @@ def check_quiet():
 
 spec=json.loads(INFO.read_text())
 trace=json.loads(SOURCE.read_text())
-check(sha(REF)==case["reference_sha256"][arch],"unreviewed reference")
+reference_lock=case["reference_sha256"][arch] if JAVA else check_replay.LOCK[KEY]
+check(sha(REF)==reference_lock,"unreviewed reference")
 ref=json.loads(REF.read_text())
 image=next(r for r in csv.DictReader((OLD/"images.csv").open()) if r["case"]==ALIAS)
 template=image['template_id']
-check(spec["digest"]==ref["image"]==image["image"]==case["images"][arch].split("@")[1],"image mismatch")
+if JAVA:
+    check(spec["digest"]==ref["image"]==image["image"]==case["images"][arch].split("@")[1],"image mismatch")
+else:
+    check(spec["arch"]=={"aarch64":"arm64","x86_64":"amd64"}[arch] and
+          spec["instance_id"]==KEY and spec["language"]==LANGUAGE and
+          spec["head"].startswith(case["source_commit"]),"wrong platform or source")
+    check(re.fullmatch(r"sha256:[0-9a-f]{64}",image["image"]) and
+          spec["digest"]==image["image"] and spec["image"].endswith("@"+spec["digest"]),"image mismatch")
+    ref=dict(ref,image=spec["digest"])
 check(spec["workdir"]==trace["workdir"]==PROJECT and len(trace["steps"])==ref["steps"]==STEPS,"trace mismatch")
 check(sha(SOURCE)==TRACE_SHA,"changed input")
 check(trace['source_sha256']==ref['source_sha256']==sha(OLD/(KEY+".replay.json")),"changed original trace")
 check([s["action"] for s in trace['steps']]==[s['action'] for s in json.loads((OLD/(KEY+".replay.json")).read_text())["trajectory"][:-1]],"action mismatch")
-check(not ref["errors"] and all(ref["pipelines"][n-1]==[0,0] for n in MAVEN),"bad calibration")
+check(not ref["errors"] and all(ref["pipelines"][n-1] and not any(ref["pipelines"][n-1]) for n in CRITICAL),"bad calibration")
 check(importlib.metadata.version("cubesandbox")=="0.7.3","SDK version")
 env=dict(spec["env"])
 env.update(HOME="/root",TMPDIR="/tmp",USER="native55_53049",LOGNAME="native55_53049",
@@ -152,24 +167,21 @@ env.update(HOME="/root",TMPDIR="/tmp",USER="native55_53049",LOGNAME="native55_53
 JVM_FLAGS=("-XX:ActiveProcessorCount=2 -Xms64m -Xmx1024m -XX:+UseG1GC "
            "-XX:ParallelGCThreads=2 -XX:ConcGCThreads=1 -XX:CICompilerCount=2 "
            "-XX:-UseLargePages -XX:-UseTransparentHugePages")
-env["JAVA_TOOL_OPTIONS"]=JVM_FLAGS
-def prepare(out):
-    p=out/"payload";p.mkdir(mode=0o755)
-    for name in ("meter","prepare-space.sh","audit.sh","native-loop.sh"):
-        shutil.copyfile(HERE/name,p/name);(p/name).chmod(0o755)
-    (p/"workdir").write_text(PROJECT+"\n")
-    (p/"tmpfs_upper").touch()
-    prefix='export PATH="$REPLAY_PATH" HOME=/root\n'
-    suffix='\nrc=$? stages="$'+'{PIPESTATUS[*]}"; printf "\\n__REPLAY_PIPE__%s\\n" "$stages" >&2; exit "$rc"\n'
-    for i,step in enumerate(trace["steps"],1):
-        (p/str(i)).write_text(prefix+step["action"]+suffix)
-    (p/"probe").write_text(prefix+"printf 'clock-check' | grep absent"+suffix)
-    args=shlex.join([k+"="+v for k,v in sorted(env.items())])
-    (p/"entry").write_text("#!/bin/sh\nset -eu\ncd /testbed\numask 022\ncase \"$1\" in\nbefore|after) set -- /bin/bash -l /runner/audit.sh \"$1\";;\nprobe|[1-9]|[1-5][0-9]) set -- /usr/bin/timeout -k 5 300 /runner/meter /runner/\"$1\";;\n*) exit 125;;\nesac\nexec /usr/bin/env -i "+args+" \"$@\"\n")
-    (p/"entry").chmod(0o755)
-    for f in p.iterdir():
-        if not os.access(f,os.X_OK):f.chmod(0o644)
-    return p
+if JAVA:
+    env["JAVA_TOOL_OPTIONS"]=JVM_FLAGS
+elif LANGUAGE=="go":
+    env.update(GOMAXPROCS="2",GOFLAGS="-p=2")
+    mod=(BASE/"bases"/KEY/PROJECT[1:]/"go.mod").read_text()
+    selected=re.search(r"^toolchain (go[0-9.]+)$",mod,re.M)
+    if selected:
+        tool=f"/root/go/pkg/mod/golang.org/toolchain@v0.0.1-{selected[1]}.linux-{spec['arch']}"
+        if (BASE/"bases"/KEY/tool[1:]/"bin/go").is_file():
+            env.update(GOROOT=tool,PATH=tool+"/bin:"+env["PATH"])
+            env["REPLAY_PATH"]=env["PATH"]
+else:
+    env["NODE_OPTIONS"]=(env.get("NODE_OPTIONS","")+" --require=/runner/quota.cjs").strip()
+    env["YARN_OFFLINE"]="true"
+
 
 class Native:
     sid=None
@@ -423,7 +435,7 @@ def audit(inst,d,phase):
     s=inst.call(phase)
     (d/(phase+".txt")).write_text(s)
     data=dict(x.split("=",1) for x in s.splitlines() if "=" in x)
-    for path in (PROJECT,"/root/.m2","/tmp"):
+    for path in (PROJECT,"/root/.m2" if JAVA else "/root","/tmp"):
         check(data.get("mount_"+path)=="tmpfs","invalid workspace "+path)
     check(data["mem_limit"]=="4294967296" and data["head"]==spec["head"],"resource or HEAD mismatch")
     check(data["clock_sha256"]==sha(HERE/"meter"),"clock drift")
@@ -431,6 +443,16 @@ def audit(inst,d,phase):
     if not inst.sid:check(data["allowed_mems"]==MEMS,"invalid process memory mask")
     check(data["cpu_max"]=="200000 100000","CPU quota mismatch")
     if inst.sid:check(data.get("oom_kill")=="0" and data["allowed_mems"]=="0","sandbox OOM or guest memory mask")
+    if not JAVA:
+        if phase=="before":
+            check(data["git_status_sha256"]==hashlib.sha256(b"").hexdigest(),"initial source tree dirty")
+            check(data["parallelism"]=="2" and data["runtime"] and data["deps_sha256"],"runtime mismatch")
+        else:
+            for name,field in (("changes.diff","patch"),("submitted.patch","artifact")):
+                content=base64.b64decode(data[field+"_base64"],validate=True)
+                check(content and hashlib.sha256(content).hexdigest()==data[field+"_sha256"],"invalid "+name)
+                (d/name).write_bytes(content)
+        return data
     if phase=="before":
         check(int(data['jar_count'])==JARS and data['settings_sha256']==spec['settings_sha256'],"JAR count or settings")
         check(("17.0.19+13" if JDBC else "21.0.11+13") in data['java_release'] and "21.0.11+13" in data["maven_jdk_release"],"JDK drift")
@@ -466,7 +488,7 @@ def preflight(out,payload):
             probe=decode(probe,timer()-t,0)
             check(probe["exit_code"]==1 and probe["pipeline"]==[0,1],"clock selfcheck")
             save(d/"instrument-check.json",probe)
-            print(envname,"ready",sig2['identity'],sig2['allowed'],sig2['jar_count'],flush=True)
+            print(envname,"ready",sig2['identity'],sig2['allowed'],sig2.get('jar_count',sig2.get('runtime')),flush=True)
             if sig:same_inputs(sig,sig2)
             sig=sig2
         finally:
@@ -482,6 +504,7 @@ def start(monitor):
                 preflight_sha256=sha(WORK/"preflight.json"),configured_sha256=sha(INFO),
                 snapshot_sha256=sha(SNAPSHOT),template=template,image_sha256=spec["digest"],
                 reference_sha256=sha(REF),trace_sha256=sha(SOURCE))
+    if not JAVA:inputs["image_ref"]=spec["image"]
     if args.mode!="check":
         experiment.require_previous(RAW,args.mode,args.case,inputs)
     locks=[(BASE/x).open('a') for x in ("series.lock","fleet.lock")]
@@ -496,11 +519,11 @@ def start(monitor):
     quiet=check_quiet()
     save(out/"plan.json",dict(**inputs,experiment=args.experiment,mode=args.mode,policy=POLICY,allowed_mems=MEMS,case=args.case,host_kernel=os.uname().release,cpus=CPUS,quota_us=200000,period_us=100000,memory_bytes=2**32,uid=UID,gid=50700,storage="tmpfs",
          delay_scale=0,steps=STEPS,source_sha256=trace['source_sha256'],
-         settings_sha256=spec['settings_sha256'],env=env,cache="fresh copy; OS page cache retained",quiet=quiet,
+         settings_sha256=spec.get('settings_sha256'),env=env,cache="fresh copy; OS page cache retained",quiet=quiet,
          sdk=importlib.metadata.version("cubesandbox"),
-         files={x.name:sha(x) for x in HERE.iterdir() if x.is_file() and x.suffix in ('.py','.sh','.c')}))
+         files={x.name:sha(x) for x in HERE.iterdir() if x.is_file() and x.suffix in ('.py','.sh','.c','.cjs')}))
     shutil.copyfile(REF,out/"reference.json")
-    payload=prepare(out)
+    payload=prepare(out,trace,env)
     try:
         if args.mode=="check":return preflight(out,payload)
         measure(out,payload)
@@ -587,7 +610,7 @@ def one(out,payload,baseline,envname,rep):
         for i in range(1,STEPS+1):
             if record["errors"]:break
             t=timer()
-            inst.warm_maven=rep==0 and i==MAVEN[0]
+            inst.warm_maven=JAVA and rep==0 and i==MAVEN[0]
             raw=inst.call(i)
             inst.warm_maven=False
             end=timer()
@@ -620,17 +643,18 @@ def one(out,payload,baseline,envname,rep):
         post=audit(inst,d,"after")
         record.update(steps=len(rows),command_s=sum(x["seconds"] for x in rows),
             outer_sum_s=sum(x["outer_s"] for x in rows),
-            maven_s=sum(x["seconds"] for x in rows if x["step"] in MAVEN),
-            other_s=sum(x["seconds"] for x in rows if x["step"] not in MAVEN),
+            **experiment.breakdown(case,rows),
             codes=[x["exit_code"] for x in rows],pipelines=[x["pipeline"] for x in rows],
             stdout_sizes=[x["stdout_bytes"] for x in rows],
             patch_sha256=post["patch_sha256"],artifact_sha256=post["artifact_sha256"],
-            classes=int(post["classes"]),runtime_jars=int(post.get("runtime_jars","0")),targetfs=post["targetfs"],profile=post["identity"])
+            profile=post["identity"])
+        if JAVA:
+            record.update(classes=int(post["classes"]),runtime_jars=int(post.get("runtime_jars","0")),targetfs=post["targetfs"])
         errors=record["errors"]
         if len(rows)!=STEPS:errors.append("incomplete")
-        if record["classes"]!=case["classes"] or record["runtime_jars"]!=case["runtime_jars"] or record["targetfs"]!="tmpfs":errors.append("unexpected compiler output")
+        if JAVA and (record["classes"]!=case["classes"] or record["runtime_jars"]!=case["runtime_jars"] or record["targetfs"]!="tmpfs"):errors.append("unexpected compiler output")
         if JDBC and (len(rows)<MAVEN[0] or "BUILD SUCCESS" not in rows[MAVEN[0]-1]['stdout']):errors.append("Maven did not report success")
-        if not JDBC and (record["runtime_jars"]<1 or post.get("libfs")!="tmpfs"):errors.append("OpenRefine runtime libraries")
+        if JAVA and not JDBC and (record["runtime_jars"]<1 or post.get("libfs")!="tmpfs"):errors.append("OpenRefine runtime libraries")
         if not all(len(rows)>=n and rows[n-1]["pipeline"]==[0,0] for n in MAVEN):errors.append("Maven pipeline failed")
         if record["other_max"]!=0 or record["swap_delta"]!=0:errors.append("host interference")
         record["notes"]=[]
@@ -638,7 +662,11 @@ def one(out,payload,baseline,envname,rep):
         if record["notes"]:errors.append("pipeline change")
         if len(rows)==STEPS:
             # The exact source diff digest was checked above. Read the saved patch for the content check.
-            errors.extend(check_replay.validate.assess(KEY,rows,rows[-1]["stdout"]))
+            patch=rows[-1]["stdout"] if JAVA else (d/"changes.diff").read_text(errors="replace")
+            errors.extend(check_replay.validate.assess(KEY,rows,patch))
+            if not JAVA:
+                errors.extend(check_replay.timing(KEY,rows))
+                if any(not rows[i-1]["stdout_bytes"] for i in CRITICAL):errors.append("empty critical output")
         check(own_live(inst)==({inst.sid} if inst.sid else set()),"other sandbox after execution")
         record['postcheck_s']=timer()-t0-record["external_s"]
     except BaseException as exc:

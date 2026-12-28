@@ -4,6 +4,7 @@ import csv
 import hashlib
 import json
 import math
+import re
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -24,6 +25,7 @@ LOCK = {
 }
 
 JAVA_CASES = json.loads((REPO / "configs/java-single.json").read_text())
+GO_TS_CASES = json.loads((REPO / "configs/go-ts-single.json").read_text())
 JAVA = {spec["instance_id"]: spec for spec in JAVA_CASES.values()}
 for case_id, spec in JAVA.items():
     LIMITS[case_id] = {int(i): t for i, t in spec["maven_min_seconds"].items()}
@@ -43,7 +45,24 @@ def reference(case, batch=None):
         raw = (ROOT / "kp/reference" / (case + ".json")).read_bytes()
     if hashlib.sha256(raw).hexdigest() != expected:
         raise ValueError(f"{case}: reference changed")
-    return json.loads(raw)
+    ref = json.loads(raw)
+    if case in LOCK and batch and (batch / "plan.json").exists():
+        plan = json.loads((batch / "plan.json").read_text())
+        if plan.get("policy") == "quota":
+            # The reviewed command/patch signature is portable. Platform images
+            # are pinned separately before the empty-instance check.
+            spec = GO_TS_CASES[plan["case"]]
+            if (plan["workload"] != spec or spec["instance_id"] != case
+                    or plan["arch"] not in ("aarch64", "x86_64")
+                    or plan["reference_sha256"] != expected
+                    or (batch / "reference.json").read_bytes() != raw
+                    or plan["trace_sha256"] != spec["trace_sha256"]
+                    or plan["source_sha256"] != ref["source_sha256"]
+                    or not re.fullmatch(r"sha256:[0-9a-f]{64}", plan["image_sha256"])
+                    or not plan["image_ref"].endswith("@" + plan["image_sha256"])):
+                raise ValueError("invalid platform image or workload lock")
+            ref = dict(ref, image=plan["image_sha256"])
+    return ref
 
 
 def timing(case, steps):
@@ -91,6 +110,19 @@ def check(path):
             step = min(LIMITS[case])
             if "BUILD SUCCESS" not in log.partition(f"### step {step}\n")[2].partition(f"### step {step+1}\n")[0]:
                 errors.append(f"missing Maven success at step {step}")
+    elif run.get("policy") == "quota":
+        plan = json.loads((path.parent / "plan.json").read_text())
+        if plan.get("policy") != "quota" or run.get("plan_sha256") != hashlib.sha256(
+                (path.parent / "plan.json").read_bytes()).hexdigest():
+            errors.append("wrong quota plan")
+        if (run.get("valid") is not True or run["errors"] or run.get("pid_limit_hits")
+                or run.get("memory_failcnt") or run.get("oom_kill") or run.get("delay_scale") != 0):
+            errors.append("invalid single-instance replay")
+        if run["pipelines"] != ref["pipelines"]:
+            errors.append("pipeline change")
+        for name in ("changes.diff", "submitted.patch"):
+            if not (path / name).is_file():
+                errors.append("missing " + name)
     elif validate.outcome(run) != "matched" or run.get("memory_failcnt"):
         errors.append("execution error, timeout or resource limit")
     errors.extend(validate.compare(case, ref, run))

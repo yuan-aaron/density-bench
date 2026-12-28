@@ -1,0 +1,83 @@
+{
+  "httpexpect": {
+    "instance_id": "gavv__httpexpect-230",
+    "language": "go",
+    "source_commit": "ad7be84",
+    "image_case": "httpexpect",
+    "workdir": "/httpexpect",
+    "steps": 97,
+    "trace_sha256": "f88b2c90ea2be747783b7375ccfc25b11d69b75f5d5471c5238ade5a778e36c7",
+    "groups": {
+      "go_build": [
+        51,
+        55,
+        61,
+        75
+      ],
+      "go_test": [
+        16,
+        21,
+        24,
+        62,
+        79,
+        81,
+        82,
+        88,
+        89,
+        90,
+        97
+      ],
+      "go_run": [
+        85,
+        87
+      ]
+    }
+  },
+  "sucrase": {
+    "instance_id": "alangpierce__sucrase-800",
+    "language": "ts",
+    "source_commit": "328cc66",
+    "image_case": "sucrase",
+    "workdir": "/sucrase",
+    "steps": 132,
+    "trace_sha256": "9d5a12384bf980ab1c711e173b1997c8e2a4d7479198c0856460d46cdded2cf4",
+    "groups": {
+      "npm_build": [
+        90
+      ],
+      "fast_build": [
+        113
+      ],
+      "tsc": [
+        91,
+        97,
+        108
+      ],
+      "npm_test": [
+        120
+      ],
+      "mocha": [
+        121,
+        123
+      ],
+      "node": [
+        7,
+        19,
+        21,
+        60,
+        78,
+        92,
+        94,
+        95,
+        99,
+        104,
+        106,
+        115,
+        117,
+        119,
+        125,
+        132
+      ]
+    }
+  }
+}

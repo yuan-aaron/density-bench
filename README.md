@@ -11,6 +11,7 @@
 | 在电脑上复核已发布的数字 | [数据集复算说明](datasets/arm-a-java-quota-20261225/HOWTO.md) | Python 3 即可，无需测试机 |
 | 在测试机上做新实验 | [工作流程与实验卡](docs/workflow.md) | 先固定提交和输入，再确认目标机及独占时段 |
 | 对比裸机、普通容器和单沙箱 | [Java 单实例](runners/java-single/README.md) | JDBC 和 OpenRefine，不绑核，每实例限 2 CPU、4 GiB |
+| 对比 Go、TS 双平台单实例 | [Go 与 TS 单实例](runners/java-single/GO_TS.md) | httpexpect 和 Sucrase，沿用 Java 三环境配额，已离线验证 |
 | 排查裸机并发回放 | [裸机执行器](runners/density-native/README.md) | 55 项轨迹，最多 384 槽，绑核，准备脚本仅支持 ARM64 |
 | 排查沙箱并发回放 | [沙箱工具](runners/density-sandbox/README.md) | 模板、配置和验收，回放依赖外部 agent-benchmark |
 
