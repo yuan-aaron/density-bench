@@ -10,5 +10,10 @@
   },
   "zod": {
     "template": ""
-  }
+  },
+  "jdbc": {
+    "template": ""},
+  
+  "refine": {
+    "template": ""}
 }
