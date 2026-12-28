@@ -41,9 +41,15 @@ def build(inputs, arch, manifest):
         spec = selection.CATALOG[name]
         key = spec["instance_id"]
         extra = {}
-        if "images" in spec:
-            image = spec["images"][arch]
-            if arch == "x86_64":
+        image = spec["images"][arch] or options.get("image")
+        if spec["reference_sha256"][arch]:
+            if not spec["images"][arch]:
+                raise ValueError(f"{name}: published reference requires a pinned image")
+            if spec["language"] != "java":
+                relative = Path("reference") / arch / f"{key}.json"
+                reference = (inputs / relative).read_bytes()
+                files[BASE / "prep" / relative] = reference
+            elif arch == "x86_64":
                 relative = Path("x86-b/reference") / f"{key}.json"
                 reference = (inputs / relative).read_bytes()
                 files[BASE / relative] = reference
@@ -54,10 +60,10 @@ def build(inputs, arch, manifest):
             ref = json.loads(reference)
             if ref["image"] != image.split("@")[1]:
                 raise ValueError(f"{key}: wrong image")
-            extra["settings_sha256"] = hashlib.sha256((BASE / "suite/settings.xml").read_bytes()).hexdigest()
         else:
             ref = check_replay.reference(key)
-            image = options.get("image")
+        if spec["language"] == "java":
+            extra["settings_sha256"] = hashlib.sha256((BASE / "suite/settings.xml").read_bytes()).hexdigest()
         if (ref["instance_id"], ref["steps"]) != (key, spec["steps"]):
             raise ValueError(f"{key}: wrong workload or step count")
         raw = (inputs / f"{key}.replay.json").read_bytes()
@@ -110,7 +116,7 @@ def main():
             raise ValueError("keep the private input directory outside the checkout")
         if args.arch not in ARCH or (args.extract and args.arch != os.uname().machine):
             raise ValueError("unsupported architecture or cross-architecture extraction")
-        manifest = selection.load(inputs, ready=not args.verify_only)
+        manifest = selection.load(inputs, ready=not args.verify_only, arch=args.arch)
         cases, files = build(inputs, args.arch, manifest)
         for name in manifest:
             image = cases[name]["images"][args.arch] if name in cases else "trace only"

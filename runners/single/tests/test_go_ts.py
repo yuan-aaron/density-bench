@@ -70,7 +70,7 @@ class SingleTests(unittest.TestCase):
             raw = json.dumps(ref).encode()
             (batch / "reference.json").write_bytes(raw)
             pinned = "sha256:" + "a" * 64
-            plan = dict(policy="quota", arch="x86_64", case="httpexpect", workload=spec,
+            plan = dict(policy="quota", mode="calibrate", seed_sha256=digest(raw), arch="x86_64", case="httpexpect", workload=spec,
                         source_sha256=ref["source_sha256"], reference_sha256=digest(raw),
                         trace_sha256=spec["trace_sha256"], image_sha256=pinned, image_ref="demo@" + pinned)
             write(batch / "plan.json", plan)
@@ -133,6 +133,7 @@ class SingleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             write(work / "preflight.json", {})
+            write(work / "approved.json", {})
             image = "demo@sha256:" + "a"*64
             write(work / "cases.json", {k: dict(image=image, template="tpl-"+k) for k in checks.GO_TS_CASES})
             for name, spec in checks.GO_TS_CASES.items():
@@ -141,7 +142,7 @@ class SingleTests(unittest.TestCase):
                 plan = dict(experiment=work.name, mode="measure", case=name, workload=spec,
                             git_commit="test", preflight_sha256=digest(b"{}"), arch="aarch64",
                             platform="test", qemu=None, snapshot_sha256="test", image_ref=image, projects=list(checks.GO_TS_CASES),
-                            configured_sha256="", template="tpl-"+name, image_sha256="", reference_sha256="",
+                            seed_sha256="", baseline_sha256=digest(b"{}"), configured_sha256="", template="tpl-"+name, image_sha256="", reference_sha256="",
                             trace_sha256=spec["trace_sha256"])
                 write(batch / "plan.json", plan)
                 write(batch / "verified.json", {"valid": True})

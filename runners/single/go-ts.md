@@ -42,18 +42,7 @@ python3 -B "$runner/prepare_inputs.py" "$SINGLE_INPUTS" --arch "$arch" --verify-
 
 - ts-to-zod 需要 Node 20.20.2、npm、npx、项目本地的 ts-node、tsc 和 npm test 所需依赖。无需 Sucrase 专用的 Yarn 缓存。
 
-在每台机器的 `$SINGLE_INPUTS/cases.json` 中填写实际值。示例中的占位摘要会被拒绝。
-
-```json
-{
-  "httpexpect": {"image": "registry.example/replay/httpexpect@sha256:<64位摘要>", "template": "tpl-example1"},
-  "sucrase": {"image": "registry.example/replay/sucrase@sha256:<64位摘要>", "template": "tpl-example2"},
-  "kong": {"image": "registry.example/replay/kong@sha256:<64位摘要>", "template": "tpl-example3"},
-  "zod": {"image": "registry.example/replay/ts-to-zod@sha256:<64位摘要>", "template": "tpl-example4"}
-}
-```
-
-按[统一入口](README.md#准备测试机)完成预检、解包和编译计时器。
+在每台机器的 `$SINGLE_INPUTS/cases.json` 中填写 template。按[统一入口](README.md#准备测试机)采集本机 Docker 摘要、准备输入、解包和编译计时器。
 
 ## 3. 分阶段运行
 
@@ -63,15 +52,15 @@ python3 -B "$runner/prepare_inputs.py" "$SINGLE_INPUTS" --arch "$arch" --verify-
 python3 -B "$runner/run.py" check "$experiment"
 ```
 
-空实例均通过后，每个项目在裸机、Docker runc、单沙箱各试跑一次。
+空实例均通过后，按[校准和审核步骤](README.md#分阶段运行)执行 `calibrate.py run`，审核候选后执行 `calibrate.py approve`。每个项目在裸机、Docker runc、单沙箱各试跑一次。
 
 ```bash
 python3 -B "$runner/run.py" trial "$experiment"
 ```
 
-核对每个试跑目录的 commands.log、steps.jsonl、changes.diff、submitted.patch、before.txt 和 result.json。两架构共用[历史 ARM 参考](../../perf-results/native55/kp/reference/)的逐步退出码、管道状态和两种补丁摘要。镜像按本机锁独立核验，历史参考文件保持原样。x86 暂无独立校准记录，任何差异均须先排查。检查关键命令有实际构建、运行测试且无依赖缺失。跨机确认 Go、Node、npm 和 Yarn 版本一致。
+核对每个试跑目录的 commands.log、steps.jsonl、changes.diff、submitted.patch、before.txt 和 result.json。首次校准对照[历史 ARM 工作量参考](../../perf-results/native55/kp/reference/)，试跑和测量对照本机审核过的裸机结果。检查关键命令有实际构建、运行测试且无依赖缺失。跨机确认 Go、Node、npm 和 Yarn 版本一致。
 
-复核通过后再逐项测量。默认四项每机包含 12 次试跑、12 次预热和 72 次正式回放。
+复核通过后再逐项测量。默认四项每机包含 4 次裸机校准、12 次试跑、12 次预热和 72 次正式回放。
 
 ```bash
 python3 -B "$runner/run.py" measure "$experiment"

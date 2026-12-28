@@ -74,7 +74,7 @@ class SelectionTests(unittest.TestCase):
         inputs = dict.fromkeys(experiment.SHARED)
         inputs["projects"] = ["sucrase"]
         with patch.object(experiment, "require_stage") as stage:
-            experiment.require_previous(self.work / "raw", "trial", "sucrase", inputs)
+            experiment.require_previous(self.work / "raw", "calibrate", "sucrase", inputs)
             stage.assert_called_once_with(self.work / "raw", "check", "sucrase", inputs)
 
     def test_mixed_input_catalog_and_extraction(self):

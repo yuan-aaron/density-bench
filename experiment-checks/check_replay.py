@@ -14,59 +14,90 @@ ROOT = REPO / "perf-results/native55"
 sys.path.insert(0, str(REPO / "runners/density-native/suite"))
 import validate
 
-# One-based command numbers. Keep the reviewed reference fixed before a rerun.
-LIMITS = {
-    # No calibrated time floor yet. Check successful pipelines and nonempty output.
-    "alecthomas__kong-169": {85: 0, 92: 0, 101: 0},
-    "fabien0102__ts-to-zod-240": {72: 0, 73: 0, 74: 0, 89: 0, 96: 0},
-    "gavv__httpexpect-230": {82: 1, 90: 1, 97: 1},
-    "alangpierce__sucrase-800": {90: 5, 120: 5, 123: 0.2},
-}
-LOCK = {
-    "alecthomas__kong-169": "a83f4713c7a19b4e56bf170886bb47a8eeb3f65eee6449a03e0d8b326ae262c6",
-    "fabien0102__ts-to-zod-240": "2dae77a03c4b713b11c96dab9fe20ea2c8adff3dc193b3fd5051409220d269ce",
-    "gavv__httpexpect-230": "7940aa50b11393e57f85c50d50bb75de90a03c2644dd091ff5b7ec417e2e0203",
-    "alangpierce__sucrase-800": "58750778dfe7b0e77940bcc343eab96464d9c0e19e369fcb3c545675d3dfdbd4",
-}
-
 JAVA_CASES = json.loads((REPO / "configs/single/java.json").read_text())
 GO_TS_CASES = json.loads((REPO / "configs/single/go-ts.json").read_text())
 JAVA = {spec["instance_id"]: spec for spec in JAVA_CASES.values()}
-for case_id, spec in JAVA.items():
-    LIMITS[case_id] = {int(i): t for i, t in spec["maven_min_seconds"].items()}
+CATALOG = JAVA_CASES | GO_TS_CASES
+LIMITS = {spec["instance_id"]: {int(i): t for i, t in spec["min_seconds"].items()}
+          for spec in CATALOG.values()}
+LOCK = {spec["instance_id"]: spec["seed_sha256"] for spec in GO_TS_CASES.values()}
 
 
 def reference(case, batch=None):
     if case not in LIMITS:
         raise ValueError(f"unreviewed case: {case}")
-    if case in JAVA:
-        if batch is None:
-            raise ValueError("missing Java batch")
-        arch = json.loads((batch / "plan.json").read_text())["arch"]
-        expected = JAVA[case]["reference_sha256"][arch]
-        raw = (batch / "reference.json").read_bytes()
+    plan = {}
+    if batch and (batch / "plan.json").exists():
+        plan = json.loads((batch / "plan.json").read_text())
+    quota = plan.get("policy") == "quota"
+    if quota and plan.get("mode") not in ("check", "calibrate", "trial", "measure"):
+        raise ValueError("unknown single-instance stage")
+    formal = quota and plan["mode"] in ("trial", "measure")
+    published = CATALOG[plan["case"]]["reference_sha256"][plan["arch"]] if quota else None
+    if published or case in JAVA:
+        expected = published or JAVA[case]["reference_sha256"][plan["arch"]]
+        raw = (batch / ("seed.json" if formal else "reference.json")).read_bytes()
     else:
         expected = LOCK[case]
         raw = (ROOT / "kp/reference" / (case + ".json")).read_bytes()
     if hashlib.sha256(raw).hexdigest() != expected:
         raise ValueError(f"{case}: reference changed")
     ref = json.loads(raw)
-    if case in LOCK and batch and (batch / "plan.json").exists():
-        plan = json.loads((batch / "plan.json").read_text())
-        if plan.get("policy") == "quota":
-            # The reviewed command/patch signature is portable. Platform images
-            # are pinned separately before the empty-instance check.
-            spec = GO_TS_CASES[plan["case"]]
-            if (plan["workload"] != spec or spec["instance_id"] != case
-                    or plan["arch"] not in ("aarch64", "x86_64")
-                    or plan["reference_sha256"] != expected
-                    or (batch / "reference.json").read_bytes() != raw
-                    or plan["trace_sha256"] != spec["trace_sha256"]
-                    or plan["source_sha256"] != ref["source_sha256"]
-                    or not re.fullmatch(r"sha256:[0-9a-f]{64}", plan["image_sha256"])
-                    or not plan["image_ref"].endswith("@" + plan["image_sha256"])):
-                raise ValueError("invalid platform image or workload lock")
-            ref = dict(ref, image=plan["image_sha256"])
+    if quota:
+        spec = CATALOG[plan["case"]]
+        if (plan["workload"] != spec or spec["instance_id"] != case
+                or plan["arch"] not in ("aarch64", "x86_64")
+                or plan["seed_sha256"] != expected
+                or (batch / ("seed.json" if formal else "reference.json")).read_bytes() != raw
+                or plan["trace_sha256"] != spec["trace_sha256"]
+                or plan["source_sha256"] != ref["source_sha256"]
+                or not re.fullmatch(r"sha256:[0-9a-f]{64}", plan["image_sha256"])
+                or not plan["image_ref"].endswith("@" + plan["image_sha256"])):
+            raise ValueError("invalid platform image or workload lock")
+        if published and (ref["image"] != plan["image_sha256"] or spec["images"][plan["arch"]] != plan["image_ref"]):
+            raise ValueError("published image changed")
+        ref = dict(ref, image=plan["image_sha256"])
+        if formal:
+            return approved_reference(batch, plan, ref)
+        if plan["reference_sha256"] != expected:
+            raise ValueError("calibration seed changed")
+    return ref
+
+
+def approved_reference(batch, plan, seed):
+    """Bind formal runs to the reviewed native replay on this host."""
+    work = batch.parent.parent
+    raw = (work / "approved.json").read_bytes()
+    if hashlib.sha256(raw).hexdigest() != plan["baseline_sha256"]:
+        raise ValueError("approved baseline changed")
+    lock = json.loads(raw)
+    name, arch = plan["case"], plan["arch"]
+    entry = lock["cases"][name]
+    if (lock["experiment"] != work.name or lock["projects"] != plan["projects"]
+            or lock["git_commit"] != plan["git_commit"] or lock["arch"] != arch
+            or lock["preflight_sha256"] != plan["preflight_sha256"]
+            or entry["images"][arch] != plan["image_ref"]
+            or entry["template"] != plan["template"]
+            or entry["configured_sha256"] != plan["configured_sha256"]
+            or entry["trace_sha256"] != plan["trace_sha256"]
+            or entry["min_seconds"] != CATALOG[name]["min_seconds"]):
+        raise ValueError("calibration inputs changed")
+    native = work / "raw" / ("calibrate-" + name) / "native-0"
+    result = (native / "result.json").read_bytes()
+    if (hashlib.sha256(result).hexdigest() != entry["reference_sha256"][arch]
+            or plan["reference_sha256"] != entry["reference_sha256"][arch]
+            or (batch / "reference.json").read_bytes() != result):
+        raise ValueError("native reference changed")
+    for filename in ("steps.jsonl", "commands.log", "before.txt", "after.txt"):
+        if hashlib.sha256((native / filename).read_bytes()).hexdigest() != entry["evidence"][filename]:
+            raise ValueError(f"calibration evidence changed: {filename}")
+    ref = json.loads(result)
+    if (ref["valid"] is not True or ref["errors"] or ref["phase"] != "calibrate"
+            or ref["environment"] != "native" or ref["artifacts"] != entry["artifacts"]
+            or ref["image"] != plan["image_sha256"]
+            or any(ref[k] != seed[k] for k in ("instance_id", "source_sha256", "steps",
+                                                "codes", "pipelines", "patch_sha256", "artifact_sha256", "image"))):
+        raise ValueError("native calibration disagrees with reviewed workload")
     return ref
 
 
@@ -91,6 +122,8 @@ def check(path):
     if run["steps"] != ref["steps"] or [s["step"] for s in steps] != list(range(1, ref["steps"] + 1)):
         return ["incomplete, duplicate or reordered steps"]
     errors = timing(case, steps)
+    if ref.get("phase") == "calibrate" and run.get("artifacts") != ref["artifacts"]:
+        errors.append("calibrated artifacts changed")
     for field, key in (("codes", "exit_code"), ("pipelines", "pipeline")):
         if run[field] != [s[key] for s in steps]:
             errors.append(f"{field} disagree with steps.jsonl")
@@ -108,7 +141,7 @@ def check(path):
         spec = JAVA[case]
         if ref["steps"] != spec["steps"]:
             errors.append("unexpected step count")
-        if (run["classes"], run["runtime_jars"]) != (spec["classes"], spec["runtime_jars"]):
+        if (run["classes"], run["runtime_jars"]) != (spec["artifacts"]["classes"], spec["artifacts"]["runtime_jars"]):
             errors.append("unexpected compiler output")
         if case == JAVA_CASES["jdbc"]["instance_id"]:
             log = (path / "commands.log").read_text()

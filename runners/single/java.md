@@ -104,13 +104,24 @@ gcc -O2 -static -o runners/single/meter runners/single/meter.c
 python3 -B runners/single/run.py check "$experiment"
 ```
 
-**2. 试跑。** 两项空实例检查均通过后执行。每个环境回放一次。核对 JDBC 第 34 步构建成功，OpenRefine 第 41、42 步输出正常，确认编译产物、管道状态及补丁与参考一致。
+**2. 裸机校准。** 按[统一入口](README.md#分阶段运行)核对每个项目的实测结果，确认后再执行 approve。
+
+```sh
+python3 -B runners/single/calibrate.py run "$experiment"
+cat "perf-results/$experiment/candidate.json"
+```
+
+```sh
+python3 -B runners/single/calibrate.py approve "$experiment"
+```
+
+**3. 试跑。** 两项空实例检查均通过后执行。每个环境回放一次。核对 JDBC 第 34 步构建成功，OpenRefine 第 41、42 步输出正常，确认编译产物、管道状态及补丁与参考一致。
 
 ```sh
 python3 -B runners/single/run.py trial "$experiment"
 ```
 
-**3. 正式测量。** 两项试跑都通过并完成复核后执行。每个项目各环境预热 1 次，再按三种环境的 6 种顺序各执行 1 轮。
+**4. 正式测量。** 两项试跑都通过并完成复核后执行。每个项目各环境预热 1 次，再按三种环境的 6 种顺序各执行 1 轮。
 
 ```sh
 python3 -B runners/single/run.py measure "$experiment"

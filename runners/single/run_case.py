@@ -13,7 +13,7 @@ SNAPSHOT=ROOT/"experiment-checks/env_snapshot.py"
 
 cases=selection.CATALOG
 parser=argparse.ArgumentParser(description=__doc__)
-parser.add_argument("mode",choices=("check","trial","measure"))
+parser.add_argument("mode",choices=("check","calibrate","trial","measure"))
 parser.add_argument("case",choices=cases)
 parser.add_argument("experiment",help="local experiment name under perf-results/")
 parser.add_argument("--qemu",nargs=2,type=int,metavar=("PID","START_TICKS"),help="monitor the identified background VM")
@@ -34,11 +34,11 @@ MEMS=observer.MEMS
 ARMS=experiment.ENVIRONMENTS
 case=cases[args.case]
 KEY,ALIAS,PROJECT=case["instance_id"],case["image_case"],case["workdir"]
-STEPS,JARS,TRACE_SHA=case["steps"],case.get("input_jars"),case["trace_sha256"]
+STEPS,JARS,TRACE_SHA=case["steps"],case["artifacts"].get("input_jars"),case["trace_sha256"]
 LANGUAGE=case.get("language","java")
 JAVA=LANGUAGE=="java"
 CRITICAL=sorted(check_replay.LIMITS[KEY])
-MAVEN=CRITICAL if JAVA else []
+MAVEN=case["groups"].get("maven",[])
 JDBC=(args.case=="jdbc")
 INPUTS=Path(os.environ["SINGLE_INPUTS"]).resolve(strict=True)
 manifest=selection.load(WORK)
@@ -50,7 +50,8 @@ INFO=BASE/"prep/configured"/(KEY+".json")
 REF=(BASE/"x86-b/reference"/(KEY+".json") if arch=="x86_64" else
      ROOT/"datasets/arm-a-java-quota-20261225/raw/quota"/args.case/"reference.json")
 if not JAVA:
-    REF=check_replay.ROOT/"kp/reference"/(KEY+".json")
+    REF=(BASE/"prep/reference"/arch/(KEY+".json") if case["reference_sha256"][arch] else
+         check_replay.ROOT/"kp/reference"/(KEY+".json"))
 CPUS="0-383"
 UID=53049
 freq=sorted(Path("/sys/devices/system/cpu/cpufreq").glob("policy[0-9]*"))
@@ -141,13 +142,13 @@ def check_quiet():
 
 spec=json.loads(INFO.read_text())
 trace=json.loads(SOURCE.read_text())
-reference_lock=case["reference_sha256"][arch] if JAVA else check_replay.LOCK[KEY]
+reference_lock=case["reference_sha256"][arch] or check_replay.LOCK[KEY]
 check(sha(REF)==reference_lock,"unreviewed reference")
 ref=json.loads(REF.read_text())
 image=next(r for r in csv.DictReader((INPUTS/"images.csv").open()) if r["case"]==ALIAS)
 template=image['template_id']
 check(template==options["template"],"template mismatch")
-if not JAVA:check(spec["image"]==options["image"],"manifest image mismatch")
+check(spec["image"]==(case["images"][arch] or options["image"]),"manifest image mismatch")
 if JAVA:
     check(spec["digest"]==ref["image"]==image["image"]==case["images"][arch].split("@")[1],"image mismatch")
 else:
@@ -156,6 +157,7 @@ else:
           spec["head"].startswith(case["source_commit"]),"wrong platform or source")
     check(re.fullmatch(r"sha256:[0-9a-f]{64}",image["image"]) and
           spec["digest"]==image["image"] and spec["image"].endswith("@"+spec["digest"]),"image mismatch")
+    if case["reference_sha256"][arch]:check(ref["image"]==spec["digest"],"published image mismatch")
     ref=dict(ref,image=spec["digest"])
 check(spec["workdir"]==trace["workdir"]==PROJECT and len(trace["steps"])==ref["steps"]==STEPS,"trace mismatch")
 check(sha(SOURCE)==TRACE_SHA,"changed input")
@@ -504,13 +506,17 @@ def preflight(out,payload):
     return sig
 
 def start(monitor):
+    global ref
     version=Path(os.environ["CUBE_VERSION_FILE"]).resolve(strict=True)
     inputs=dict(git_commit=experiment.revision(ROOT),workload=case,arch=arch,projects=list(manifest),
                 platform=version.read_text().splitlines()[0],qemu=args.qemu,
                 preflight_sha256=sha(WORK/"preflight.json"),configured_sha256=sha(INFO),
                 snapshot_sha256=sha(SNAPSHOT),template=template,image_sha256=spec["digest"],
-                reference_sha256=sha(REF),trace_sha256=sha(SOURCE))
-    if not JAVA:inputs["image_ref"]=spec["image"]
+                seed_sha256=sha(REF),reference_sha256=sha(REF),trace_sha256=sha(SOURCE))
+    inputs["image_ref"]=spec["image"]
+    if args.mode in ("trial","measure"):
+        inputs["baseline_sha256"]=sha(WORK/"approved.json")
+        inputs["reference_sha256"]=sha(RAW/("calibrate-"+args.case)/"native-0/result.json")
     if args.mode!="check":
         experiment.require_previous(RAW,args.mode,args.case,inputs)
     locks=[(BASE/x).open('a') for x in ("series.lock","fleet.lock")]
@@ -528,7 +534,12 @@ def start(monitor):
          settings_sha256=spec.get('settings_sha256'),env=env,cache="fresh copy; OS page cache retained",quiet=quiet,
          sdk=importlib.metadata.version("cubesandbox"),
          files={x.name:sha(x) for x in HERE.iterdir() if x.is_file() and x.suffix in ('.py','.sh','.c','.cjs')}))
-    shutil.copyfile(REF,out/"reference.json")
+    if args.mode in ("trial","measure"):
+        shutil.copyfile(REF,out/"seed.json")
+        shutil.copyfile(RAW/("calibrate-"+args.case)/"native-0/result.json",out/"reference.json")
+        ref=check_replay.reference(KEY,out)
+    else:
+        shutil.copyfile(REF,out/"reference.json")
     payload=prepare(out,trace,env)
     try:
         if args.mode=="check":return preflight(out,payload)
@@ -586,7 +597,7 @@ def guard_loop(inst,stop,event,host):
         event.append("monitor "+str(e)[:170])
 
 def one(out,payload,baseline,envname,rep):
-    phase="trial" if args.mode=="trial" else ("measure" if rep else "warmup")
+    phase=args.mode if args.mode!="measure" else ("measure" if rep else "warmup")
     d=out/(envname+"-"+str(rep));d.mkdir()
     quiet=check_quiet()
     save(d/"quiet.json",quiet)
@@ -603,6 +614,7 @@ def one(out,payload,baseline,envname,rep):
         record_numa(inst,d,"prepared")
         data=audit(inst,d,"before")
         same_inputs(baseline,data)
+        record["artifacts"]={"input_jars":int(data["jar_count"])} if JAVA else {"deps_sha256":data["deps_sha256"]}
         check(own_live(inst)==({inst.sid} if inst.sid else set()),"other sandbox before execution")
         thread=threading.Thread(target=guard_loop,args=(inst,stop,record["errors"],host),daemon=True)
         thread.start()
@@ -656,9 +668,10 @@ def one(out,payload,baseline,envname,rep):
             profile=post["identity"])
         if JAVA:
             record.update(classes=int(post["classes"]),runtime_jars=int(post.get("runtime_jars","0")),targetfs=post["targetfs"])
+            record["artifacts"].update(classes=record["classes"],runtime_jars=record["runtime_jars"])
         errors=record["errors"]
         if len(rows)!=STEPS:errors.append("incomplete")
-        if JAVA and (record["classes"]!=case["classes"] or record["runtime_jars"]!=case["runtime_jars"] or record["targetfs"]!="tmpfs"):errors.append("unexpected compiler output")
+        if JAVA and (record["classes"]!=case["artifacts"]["classes"] or record["runtime_jars"]!=case["artifacts"]["runtime_jars"] or record["targetfs"]!="tmpfs"):errors.append("unexpected compiler output")
         if JDBC and (len(rows)<MAVEN[0] or "BUILD SUCCESS" not in rows[MAVEN[0]-1]['stdout']):errors.append("Maven did not report success")
         if JAVA and not JDBC and (record["runtime_jars"]<1 or post.get("libfs")!="tmpfs"):errors.append("OpenRefine runtime libraries")
         if not all(len(rows)>=n and rows[n-1]["pipeline"]==[0,0] for n in MAVEN):errors.append("Maven pipeline failed")
@@ -717,7 +730,7 @@ def measure(out,payload):
     check(plan["policy"]==POLICY and plan["case"]==args.case,"wrong preflight")
     check(plan["snapshot_sha256"]==sha(SNAPSHOT),"snapshot script changed")
     check(all(sha(HERE/f)==value for f,value in plan["files"].items()),"preflight code changed")
-    orders=[ARMS] if args.mode=="trial" else experiment.ORDERS
+    orders={"calibrate":[("native",)],"trial":[ARMS],"measure":experiment.ORDERS}[args.mode]
     for rep,order in enumerate(orders):
         for name in order:
             r=one(out,payload,baseline,name,rep)

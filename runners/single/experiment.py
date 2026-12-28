@@ -72,7 +72,13 @@ def require_previous(raw, mode, case, inputs):
     for name in inputs["projects"]:
         spec = catalog[name]
         expected = inputs if name == case else dict(shared, workload=spec)
-        require_stage(raw, "check", name, expected)
+        initial = {k: v for k, v in expected.items() if k != "baseline_sha256"}
+        if "seed_sha256" in initial:
+            initial["reference_sha256"] = initial["seed_sha256"]
+        require_stage(raw, "check", name, initial)
+        if mode in ("trial", "measure"):
+            calibration = require_stage(raw, "calibrate", name, initial)
+            verify_run(calibration / "native-0", "calibrate", spec, "native", 0)
         if mode == "measure":
             batch = require_stage(raw, "trial", name, expected)
             for env in ENVIRONMENTS:
@@ -95,9 +101,7 @@ def verify_run(path, phase, spec, env, rep):
 
 def breakdown(spec, rows):
     """Disjoint step sets refer to the SHA-locked command sequence."""
-    groups = spec.get("groups")
-    if groups is None:
-        groups = {"maven": list(map(int, spec["maven_min_seconds"]))}
+    groups = spec["groups"]
     index = {}
     for group, numbers in groups.items():
         for number in numbers:

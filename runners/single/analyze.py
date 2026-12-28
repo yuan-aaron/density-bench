@@ -18,6 +18,7 @@ def summarize(work, commit):
     rows = []
     manifest = selection.load(work)
     inputs["projects"] = list(manifest)
+    inputs["baseline_sha256"] = hashlib.sha256((work / "approved.json").read_bytes()).hexdigest()
     for case, options in manifest.items():
         spec = selection.CATALOG[case]
         inputs["workload"] = spec
@@ -27,10 +28,9 @@ def summarize(work, commit):
         locked = ("configured_sha256", "template", "image_sha256", "reference_sha256", "trace_sha256")
         if plan["template"] != options["template"]:
             raise ValueError(f"{case}: template changed")
-        if "image" in options:
-            locked += ("image_ref",)
-            if plan["image_ref"] != options["image"]:
-                raise ValueError(f"{case}: image changed")
+        locked += ("image_ref", "seed_sha256")
+        if plan["image_ref"] != (spec["images"][plan["arch"]] or options["image"]):
+            raise ValueError(f"{case}: image changed")
         experiment.require_previous(raw, "measure", case, inputs | {k: plan[k] for k in locked})
         for env in experiment.ENVIRONMENTS:
             samples = {}

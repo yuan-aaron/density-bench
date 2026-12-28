@@ -31,6 +31,25 @@
         85,
         87
       ]
+    },
+    "images": {
+      "aarch64": "",
+      "x86_64": ""
+    },
+    "reference_sha256": {
+      "aarch64": "",
+      "x86_64": ""
+    },
+    "source_images": {
+      "aarch64": "swr.cn-north-4.myhuaweicloud.com/kunpeng-ai/swerebench-arm64-gavv-httpexpect:230-ad7be84",
+      "x86_64": "swr.cn-north-4.myhuaweicloud.com/kunpeng-ai/swerebench-x86-gavv-httpexpect:230-ad7be84"
+    },
+    "seed_sha256": "7940aa50b11393e57f85c50d50bb75de90a03c2644dd091ff5b7ec417e2e0203",
+    "artifacts": {},
+    "min_seconds": {
+      "82": 1,
+      "90": 1,
+      "97": 1
     }
   },
   "sucrase": {
@@ -78,6 +97,25 @@
         125,
         132
       ]
+    },
+    "images": {
+      "aarch64": "",
+      "x86_64": ""
+    },
+    "reference_sha256": {
+      "aarch64": "",
+      "x86_64": ""
+    },
+    "source_images": {
+      "aarch64": "swr.cn-north-4.myhuaweicloud.com/kunpeng-ai/swerebench-arm64-alangpierce-sucrase:800-328cc66",
+      "x86_64": "swr.cn-north-4.myhuaweicloud.com/kunpeng-ai/swerebench-x86-alangpierce-sucrase:800-328cc66"
+    },
+    "seed_sha256": "58750778dfe7b0e77940bcc343eab96464d9c0e19e369fcb3c545675d3dfdbd4",
+    "artifacts": {},
+    "min_seconds": {
+      "90": 5,
+      "120": 5,
+      "123": 0.2
     }
   },
   "kong": {
@@ -126,6 +164,25 @@
         94,
         96
       ]
+    },
+    "images": {
+      "aarch64": "",
+      "x86_64": ""
+    },
+    "reference_sha256": {
+      "aarch64": "",
+      "x86_64": ""
+    },
+    "source_images": {
+      "aarch64": "swr.cn-north-4.myhuaweicloud.com/kunpeng-ai/swerebench-arm64-alecthomas-kong:169-9c81441",
+      "x86_64": "swr.cn-north-4.myhuaweicloud.com/kunpeng-ai/swerebench-x86-alecthomas-kong:169-9c81441"
+    },
+    "seed_sha256": "a83f4713c7a19b4e56bf170886bb47a8eeb3f65eee6449a03e0d8b326ae262c6",
+    "artifacts": {},
+    "min_seconds": {
+      "85": 0,
+      "92": 0,
+      "101": 0
     }
   },
   "zod": {
@@ -176,6 +233,27 @@
         89,
         96
       ]
+    },
+    "images": {
+      "aarch64": "",
+      "x86_64": ""
+    },
+    "reference_sha256": {
+      "aarch64": "",
+      "x86_64": ""
+    },
+    "source_images": {
+      "aarch64": "swr.cn-north-4.myhuaweicloud.com/kunpeng-ai/swerebench-arm64-fabien0102-ts-to-zod:240-16b5ce6",
+      "x86_64": "swr.cn-north-4.myhuaweicloud.com/kunpeng-ai/swerebench-x86-fabien0102-ts-to-zod:240-16b5ce6"
+    },
+    "seed_sha256": "2dae77a03c4b713b11c96dab9fe20ea2c8adff3dc193b3fd5051409220d269ce",
+    "artifacts": {},
+    "min_seconds": {
+      "72": 0,
+      "73": 0,
+      "74": 0,
+      "89": 0,
+      "96": 0
     }
   }
 }

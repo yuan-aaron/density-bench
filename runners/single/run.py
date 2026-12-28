@@ -19,6 +19,8 @@ def run(mode, work, inputs, qemu=None, dry_run=False):
     selection.require_same(manifest, selection.load(prepared))
     if not (work / "preflight.json").is_file():
         raise ValueError("missing experiment preflight.json")
+    if mode in ("trial", "measure") and not (work / "approved.json").is_file():
+        raise ValueError("missing approved.json, run calibrate.py run and review before approval")
     if mode == "check" and not (work / "cases.json").exists():
         with (work / "cases.json").open("x") as stream:
             json.dump(manifest, stream, indent=2)

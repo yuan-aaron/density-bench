@@ -27,24 +27,20 @@ python3 -B "$runner/prepare_inputs.py" "$SINGLE_INPUTS" --verify-only
 python3 -B "$runner/run.py" check preview --dry-run
 ```
 
-包内附四条轨迹和[默认清单](../../configs/single/cases.json)，不含镜像或模板。只测一个项目时删去其他键。加入 Java 时，先在同一输入目录补齐对应原件和适用的 x86 参考。只做轨迹校验和预览时，image 和 template 可以留空。
+包内附四条轨迹和[默认清单](../../configs/single/cases.json)，不含镜像或模板。只测一个项目时删去其他键。加入 Java 时，先在同一输入目录补齐对应原件和适用的 x86 参考。只做轨迹校验和预览时，template 可以留空。
 
 ```json
 {
   "httpexpect": {
-    "image": "",
     "template": ""
   },
   "sucrase": {
-    "image": "",
     "template": ""
   },
   "kong": {
-    "image": "",
     "template": ""
   },
   "zod": {
-    "image": "",
     "template": ""
   }
 }
@@ -52,14 +48,19 @@ python3 -B "$runner/run.py" check preview --dry-run
 
 ## 准备测试机
 
-按[实验流程](../../docs/workflow.md)完成独占机器预检和环境快照。按[主机要求](java.md#开跑前)准备工具和平台，在本机清单中补齐每个项目的模板 ID。httpexpect、sucrase、kong、zod 另填本机架构的完整镜像引用。jdbc、refine 的镜像已按架构锁定，只填 template。下例演示混合项目，使用前替换示例值，摘要必须是 64 位小写十六进制数。
+按[实验流程](../../docs/workflow.md)完成独占机器预检和环境快照。按[主机要求](java.md#开跑前)准备工具和平台，按项目指南准备包含完整离线依赖的镜像。每台机器独立校准。先在本机 Docker 导入或拉取镜像，再采集摘要。
 
-```json
-{
-  "httpexpect": {"image": "registry.example/replay/httpexpect@sha256:<摘要>", "template": "tpl-example1"},
-  "jdbc": {"template": "tpl-example2"}
-}
+```bash
+python3 -B "$runner/calibrate.py" images
 ```
+
+此命令只读本机 Docker，按项目和本机架构查找 Java 的固定镜像或 Go、TS 的 source_images 标签。检查架构和仓库名，按清单顺序写入 `$SINGLE_INPUTS/images.aarch64.json` 或 `images.x86_64.json`。仅有镜像 ID、无可用 RepoDigest 时停止。若补齐依赖后使用不同仓库或标签，在首次采集时改用下例，可重复追加 --image。
+
+```bash
+python3 -B "$runner/calibrate.py" images --image sucrase=registry.example/replay/sucrase:offline
+```
+
+采集后核对镜像版本及模板来源，在 cases.json 填好对应的 template。每个模板 ID 必须唯一。已锁定的 Java 镜像不允许改写。兼容旧版在 cases.json 明确提供完整 Go、TS 镜像摘要的方式，和本机锁冲突时停止。镜像锁、候选和审核记录均不覆盖。
 
 在已授权的专用测试机上，以 root 在仓库根目录执行。确认本机 Docker 能按摘要读取所有镜像，模板已就绪。解包按清单自动选择项目。首次准备后清单即固定，改变项目、顺序、镜像或模板需另建实验和工作区。
 
@@ -74,11 +75,26 @@ gcc -O2 -static -o "$runner/meter" "$runner/meter.c"
 
 ## 分阶段运行
 
-每个阶段只执行一条命令。某项失败即停止，保留失败记录。空实例检查通过后才能试跑。试跑后核对关键命令、退出码和补丁，再启动正式测量。
+每个阶段只执行一条命令。某项失败即停止，保留失败记录。空实例检查通过后先做裸机校准。试跑后核对关键命令、退出码和补丁，再启动正式测量。
 
 ```bash
 python3 -B "$runner/run.py" check "$experiment"
 ```
+
+以下命令对每个项目单独回放一次裸机轨迹。校准沿用空实例检查的配额、工作区、计时器及干扰检查。它与预热、正式样本分别保存。
+
+```bash
+python3 -B "$runner/calibrate.py" run "$experiment"
+cat "perf-results/$experiment/candidate.json"
+```
+
+逐项查看 `raw/calibrate-<项目>/native-0/` 的 commands.log、steps.jsonl、before.txt、after.txt 和 result.json。确认实际执行了编译和测试，非零退出符合轨迹，补丁一致。Go、TS 还需核对 changes.diff 和 submitted.patch。确认后执行下列命令。脚本重算候选，拒绝证据变化，通过后生成 approved.json。
+
+```bash
+python3 -B "$runner/calibrate.py" approve "$experiment"
+```
+
+试跑和测量绑定本机 approved.json、裸机参考结果、镜像摘要和环境基线。未审核或输入变更会阻止运行。
 
 ```bash
 python3 -B "$runner/run.py" trial "$experiment"
@@ -94,3 +110,15 @@ python3 -B "$runner/analyze.py" "$experiment"
 ```bash
 python3 -B runners/single/analyze.py "$arm_experiment" --compare "$x86_experiment"
 ```
+
+## 配置与校准记录
+
+| 字段 | 含义 |
+| --- | --- |
+| images、reference_sha256 | 两种架构分别锁定镜像和参考文件。仓库保留已核实的 Java 值。Go 和 TS 的空值表示尚无已发布的单实例记录。每台机器的实测值写入 approved.json 的 cases 下，保留本机架构键，不改 Git 配置 |
+| source_images、seed_sha256 | Go 和 TS 初次校准使用的源镜像标签和历史工作量参考摘要。首次校准仍须匹配原轨迹、退出码、管道及补丁。历史并发参考不计作本机实测 |
+| groups | 以 1 为起点的互斥步骤分组。Java 单列 maven_s 和 java_s，other_s 只含剩余步骤。与旧版仅扣除 Maven 的 other_s 口径不同 |
+| min_seconds | 关键步骤的验收下限。0 表示只检查状态、输出等证据。observed_seconds 保存本次校准实测秒数，group_seconds 是各组累计秒数。单次校准不会自动改写下限 |
+| artifacts | Java 保存输入 JAR 数、类文件和运行依赖数。Go、TS 保存依赖文件摘要 deps_sha256，另验收源码差异和提交补丁，不推断编译产物数量 |
+
+如需发布经审核的 Go 或 TS 参考，应同时固定相应架构的 images 和 reference_sha256，并将审核过的裸机 result.json 作为 `$SINGLE_INPUTS/reference/<架构>/<instance_id>.json` 受控分发。已有历史实验用其原提交复算。新流程需要新的实验目录。
