@@ -16,7 +16,9 @@ else
     extra=(/usr/bin/python3)
 fi
 home=/root/.m2
-if [[ $project == /httpexpect || $project == /sucrase ]]; then home=/root; fi
+case "$project" in
+    /httpexpect|/kong|/sucrase|/ts-to-zod) home=/root ;;
+esac
 for d in "$project" /tmp "$home"; do
     test "$(stat -f -c %T "$d")" = tmpfs
     test -w "$d"
@@ -60,7 +62,7 @@ if [[ $k == before ]];then
     git status --porcelain | sha256sum | cut -d' ' -f1
     if [[ $home == /root ]]; then
         printf 'python='; python3 --version
-        if [[ $project == /httpexpect ]]; then
+        if [[ $project == /httpexpect || $project == /kong ]]; then
             test "$GOPROXY" = off && test "$GOTOOLCHAIN" = local || exit 18
             test "$GOFLAGS" = -p=2
             printf 'parallelism=%s\n' "$GOMAXPROCS"
@@ -69,16 +71,23 @@ if [[ $k == before ]];then
             tools=(go)
         else
             test "$(node -v)" = v20.20.2
-            test "$(yarn --version)" = 1.22.22
             test "$(npm config get offline)" = true
-            test -x node_modules/.bin/mocha
             test -x node_modules/.bin/tsc
             printf 'parallelism='
             node -e 'const os=require("os"); if(os.cpus().length!==2) process.exit(1); console.log(os.availableParallelism())'
-            printf 'runtime=%s npm=%s yarn=%s\n' "$(node -v)" "$(npm -v)" "$(yarn --version)"
-            deps=(node_modules /opt/yarn-mirror /root/.cache/yarn/v6)
-            tools=(node npm yarn)
-            grep -q -- --offline "$(command -v yarn)"
+            deps=(node_modules)
+            tools=(node npm npx)
+            if [[ $project == /sucrase ]]; then
+                test "$(yarn --version)" = 1.22.22
+                test -x node_modules/.bin/mocha
+                printf 'runtime=%s npm=%s yarn=%s\n' "$(node -v)" "$(npm -v)" "$(yarn --version)"
+                deps+=(/opt/yarn-mirror /root/.cache/yarn/v6)
+                tools+=(yarn)
+                grep -q -- --offline "$(command -v yarn)"
+            else
+                test -x node_modules/.bin/ts-node
+                printf 'runtime=%s npm=%s\n' "$(node -v)" "$(npm -v)"
+            fi
         fi
         printf 'tools_sha256='
         for tool in "${tools[@]}"; do sha256sum "$(command -v "$tool")"; done | sha256sum | cut -d' ' -f1

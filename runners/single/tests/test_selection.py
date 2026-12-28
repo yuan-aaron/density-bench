@@ -34,6 +34,19 @@ class SelectionTests(unittest.TestCase):
         for directory in (self.inputs, self.prep):
             (directory / "cases.json").write_text(json.dumps(self.manifest))
 
+    def test_default_four_projects_allow_blanks_only_in_preview(self):
+        defaults = experiment.ROOT / "configs/single"
+        self.assertEqual(selection.load(defaults, ready=False),
+                         {"httpexpect": {}, "sucrase": {}, "kong": {}, "zod": {}})
+        with self.assertRaisesRegex(ValueError, "immutable"):
+            selection.load(defaults)
+        for name, workdir in (("kong", "/kong"), ("zod", "/ts-to-zod")):
+            self.assertEqual(selection.CATALOG[name]["workdir"], workdir)
+            (self.inputs / "cases.json").write_text(json.dumps({name: {"image": "demo@sha256:" + "a"*64,
+                                                                     "template": ""}}))
+            with self.assertRaisesRegex(ValueError, "template"):
+                selection.load(self.inputs)
+
     def test_duplicate_unknown_or_empty_manifest(self):
         for text in ('{}', '[]', '{"missing":{}}', '{"jdbc":{}, "jdbc":{}}', '{"refine":{"typo":1}}'):
             (self.inputs / "cases.json").write_text(text)

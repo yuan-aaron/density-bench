@@ -7,7 +7,7 @@ kind=$2
 project=$(cat "$root/runner/workdir")
 case "$project" in
     /mssql-jdbc|/OpenRefine) java=yes ;;
-    /httpexpect|/sucrase) java=no ;;
+    /httpexpect|/kong|/sucrase|/ts-to-zod) java=no ;;
     *) exit 15 ;;
 esac
 project=${project#/}

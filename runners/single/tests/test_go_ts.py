@@ -163,7 +163,7 @@ class SingleTests(unittest.TestCase):
                 rows = analyze.summarize(work, "test")
                 self.assertEqual({r["n"] for r in rows}, {6})
                 self.assertEqual({r["median_s"] for r in rows if r["metric"] == "command_s"},
-                                 {3.5 * 97, 3.5 * 132})
+                                 {3.5 * n for n in (97, 132, 101, 100)})
                 write(folder / "result.json", dict(record, tsc_s=0))
                 with self.assertRaisesRegex(ValueError, "inconsistent tsc"):
                     analyze.summarize(work, "test")

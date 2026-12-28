@@ -28,6 +28,11 @@ def load(directory, *, ready=True):
         fields = {"template"} if pinned else {"template", "image"}
         if not isinstance(options, dict) or options.keys() - fields:
             raise ValueError(f"{name}: expected fields {sorted(fields)}")
+        if not ready:
+            # Blank fields in the editable template are unset during preview.
+            for field in fields:
+                if options.get(field) == "":
+                    del options[field]
         if not pinned and (ready or "image" in options):
             image = options.get("image")
             if not isinstance(image, str) or not re.fullmatch(r"[a-z0-9][a-z0-9._:/-]*@sha256:[0-9a-f]{64}", image):

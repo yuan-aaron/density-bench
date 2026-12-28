@@ -79,5 +79,103 @@
         132
       ]
     }
+  },
+  "kong": {
+    "instance_id": "alecthomas__kong-169",
+    "language": "go",
+    "source_commit": "9c81441",
+    "image_case": "kong",
+    "workdir": "/kong",
+    "steps": 101,
+    "trace_sha256": "cc4146a2868691b6c9f89e25031d9b7d73da5bf68cd3fcd61218086133bb88a0",
+    "groups": {
+      "go_build": [
+        32,
+        33,
+        41,
+        46,
+        71
+      ],
+      "go_build_run": [
+        81,
+        91
+      ],
+      "go_test": [
+        84,
+        85,
+        92,
+        101
+      ],
+      "go_run": [
+        47,
+        55,
+        56,
+        59,
+        65,
+        66,
+        67,
+        70,
+        72,
+        73,
+        82,
+        83,
+        86,
+        87,
+        89,
+        93,
+        94,
+        96
+      ]
+    }
+  },
+  "zod": {
+    "instance_id": "fabien0102__ts-to-zod-240",
+    "language": "ts",
+    "source_commit": "16b5ce6",
+    "image_case": "zod",
+    "workdir": "/ts-to-zod",
+    "steps": 100,
+    "trace_sha256": "1107100a20853f4c5ecde27bd2bc854307ee082ec1d8cda9afc871804b1708d7",
+    "groups": {
+      "ts_node": [
+        17,
+        19,
+        22,
+        24,
+        27,
+        29,
+        50,
+        52,
+        54,
+        56,
+        59,
+        60,
+        64,
+        67,
+        80,
+        83,
+        86,
+        88,
+        90,
+        97,
+        98
+      ],
+      "tsc": [
+        37,
+        39,
+        43,
+        62,
+        66,
+        69,
+        71
+      ],
+      "npm_test": [
+        72,
+        73,
+        74,
+        89,
+        96
+      ]
+    }
   }
 }

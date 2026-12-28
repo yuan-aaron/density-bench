@@ -16,10 +16,15 @@ import validate
 
 # One-based command numbers. Keep the reviewed reference fixed before a rerun.
 LIMITS = {
+    # No calibrated time floor yet. Check successful pipelines and nonempty output.
+    "alecthomas__kong-169": {85: 0, 92: 0, 101: 0},
+    "fabien0102__ts-to-zod-240": {72: 0, 73: 0, 74: 0, 89: 0, 96: 0},
     "gavv__httpexpect-230": {82: 1, 90: 1, 97: 1},
     "alangpierce__sucrase-800": {90: 5, 120: 5, 123: 0.2},
 }
 LOCK = {
+    "alecthomas__kong-169": "a83f4713c7a19b4e56bf170886bb47a8eeb3f65eee6449a03e0d8b326ae262c6",
+    "fabien0102__ts-to-zod-240": "2dae77a03c4b713b11c96dab9fe20ea2c8adff3dc193b3fd5051409220d269ce",
     "gavv__httpexpect-230": "7940aa50b11393e57f85c50d50bb75de90a03c2644dd091ff5b7ec417e2e0203",
     "alangpierce__sucrase-800": "58750778dfe7b0e77940bcc343eab96464d9c0e19e369fcb3c545675d3dfdbd4",
 }

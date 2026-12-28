@@ -1,15 +1,19 @@
 # Go 与 TypeScript 单实例回放
 
-执行器位于 `runners/single/`。以下以两个项目为例，按[统一清单](README.md)选择其中任意项目，使用与 [Java](java.md) 相同的 384 逻辑 CPU 主机检查、2 CPU 配额、不绑核、4 GiB、tmpfs、静态计时器、关闭模拟等待和三环境轮换。只在独占的受信任 Linux 测试机上以 root 执行回放。准备与分析可以离线完成。当前只做过离线验证。
+执行器位于 `runners/single/`。以下以四个项目为例，按[统一清单](README.md)选择其中任意项目，使用与 [Java](java.md) 相同的 384 逻辑 CPU 主机检查、2 CPU 配额、不绑核、4 GiB、tmpfs、静态计时器、关闭模拟等待和三环境轮换。只在独占的受信任 Linux 测试机上以 root 执行回放。准备与分析可以离线完成。当前只做过离线验证。
 
 | 项目 | 有效步数 | 关键命令及耗时下限 |
 |---|---:|---|
 | httpexpect #230 | 97 | 第 82、90、97 步 go test 各 1 秒 |
 | Sucrase #800 | 132 | 第 90 步 npm run build 和 120 步 npm test 各 5 秒，第 123 步 Mocha 0.2 秒 |
+| Kong #169 | 101 | 第 85、92、101 步 go test |
+| ts-to-zod #240 | 100 | 第 72、73、74、89、96 步 npm test |
+
+Kong 和 ts-to-zod 尚无单实例耗时下限，关键命令须有非空输出，逐段退出码和补丁均须匹配参考。Kong 第 84 步的 go test 经 head 截断，历史管道为 `[141, 0]`，单独复核，不能计作完整通过。第 81、91 步同时构建和运行，归为 go_build_run。
 
 每个项目仅代表该轨迹。高并发时的争用、模型等待、吞吐和尾延迟需另测。
 
-## 1. 准备两份轨迹
+## 1. 准备四份轨迹
 
 按[实验流程](../../docs/workflow.md)在 ARM 和 x86 上分别建立实验卡、记录同一完整提交并完成机器预检。继承 [Java 上机条件](java.md#开跑前)。以下命令从仓库根目录执行。将 `REPLAYS` 指向密度指南的 `verified-384/replays`，`SINGLE_INPUTS` 指向仓库外新的私有输入目录。不要把原始轨迹、模板 ID、镜像锁或日志提交到 Git。
 
@@ -21,7 +25,7 @@ arch=$(uname -m)
 runner=runners/single
 mkdir -m 700 "$SINGLE_INPUTS"
 cp configs/single/cases.json "$SINGLE_INPUTS/"
-cp "$REPLAYS"/{gavv__httpexpect-230,alangpierce__sucrase-800}.replay.json "$SINGLE_INPUTS/"
+cp "$REPLAYS"/{gavv__httpexpect-230,alangpierce__sucrase-800,alecthomas__kong-169,fabien0102__ts-to-zod-240}.replay.json "$SINGLE_INPUTS/"
 python3 -B "$runner/prepare_inputs.py" "$SINGLE_INPUTS" --arch "$arch" --verify-only
 ```
 
@@ -31,17 +35,21 @@ python3 -B "$runner/prepare_inputs.py" "$SINGLE_INPUTS" --arch "$arch" --verify-
 
 从指南的 `manifest-54.csv` 按实例名和平台查找源镜像。准备阶段在可联网环境补齐依赖，打包为各架构可供 Docker 和模板共同使用的离线镜像。不得只修改裸机解包目录。使用可信镜像，清除凭据和无关缓存，确保工作树干净。测量时禁用测试命令外网访问，保留回环及沙箱控制通道。
 
-- 两个镜像都需要 Bash、Python 3、Git、GNU coreutils、util-linux、可用的 /root 和 /tmp。工作目录分别为 /httpexpect 和 /sucrase，保留 .git，/testbed 可缺省或为指向对应目录的软链接。项目和 /root 会分别复制到 2 GiB tmpfs，计入实例内存，请给编译和测试留足空间。
+- 四个镜像都需要 Bash、Python 3、Git、GNU coreutils、util-linux、可用的 /root 和 /tmp。工作目录分别为 /httpexpect、/sucrase、/kong 和 /ts-to-zod，保留 .git，/testbed 可缺省或为指向对应目录的软链接。项目和 /root 会分别复制到 2 GiB tmpfs，计入实例内存，请给编译和测试留足空间。
 - Go 需预装匹配 go.mod 的工具链和完整模块缓存。执行器优先选用已缓存的 toolchain 指令对应版本，禁用工具链和模块下载，使用 GOMAXPROCS=2 和 GOFLAGS=-p=2。首步按原命令清空构建缓存。
-- Sucrase 需要 Node 20.20.2、npm、Yarn 1.22.22、项目 node_modules、/opt/yarn-mirror 和 /root/.cache/yarn/v6。参考[现有离线准备逻辑](../density-native/suite/preload_yarn.py)打包 Node、Yarn 离线包装脚本、镜像源和缓存。该脚本依赖其他项目，不能在仅两项的工作区直接运行。原始 SWR 标签不保证具备这些依赖。执行器通过 NODE_OPTIONS 限制 Node 的 os.cpus 和 os.availableParallelism，空实例阶段核实为 2。
+- Sucrase 需要 Node 20.20.2、npm、Yarn 1.22.22、项目 node_modules、/opt/yarn-mirror 和 /root/.cache/yarn/v6。参考[现有离线准备逻辑](../density-native/suite/preload_yarn.py)打包 Node、Yarn 离线包装脚本、镜像源和缓存。该脚本依赖其他项目，不能在仅含默认项目的工作区直接运行。原始 SWR 标签不保证具备这些依赖。执行器通过 NODE_OPTIONS 限制 Node 的 os.cpus 和 os.availableParallelism，空实例阶段核实为 2。
 - 按平台核实镜像仓库摘要、源码提交、可执行工具及依赖版本。使用 docker image inspect 确认本机能按完整 RepoDigest 读取镜像。用同一用户态制作带 envd 的 READY 模板，每个项目各一个。按 Java 步骤核实机器和模板归属。
+
+- ts-to-zod 需要 Node 20.20.2、npm、npx、项目本地的 ts-node、tsc 和 npm test 所需依赖。无需 Sucrase 专用的 Yarn 缓存。
 
 在每台机器的 `$SINGLE_INPUTS/cases.json` 中填写实际值。示例中的占位摘要会被拒绝。
 
 ```json
 {
   "httpexpect": {"image": "registry.example/replay/httpexpect@sha256:<64位摘要>", "template": "tpl-example1"},
-  "sucrase": {"image": "registry.example/replay/sucrase@sha256:<64位摘要>", "template": "tpl-example2"}
+  "sucrase": {"image": "registry.example/replay/sucrase@sha256:<64位摘要>", "template": "tpl-example2"},
+  "kong": {"image": "registry.example/replay/kong@sha256:<64位摘要>", "template": "tpl-example3"},
+  "zod": {"image": "registry.example/replay/ts-to-zod@sha256:<64位摘要>", "template": "tpl-example4"}
 }
 ```
 
@@ -63,7 +71,7 @@ python3 -B "$runner/run.py" trial "$experiment"
 
 核对每个试跑目录的 commands.log、steps.jsonl、changes.diff、submitted.patch、before.txt 和 result.json。两架构共用[历史 ARM 参考](../../perf-results/native55/kp/reference/)的逐步退出码、管道状态和两种补丁摘要。镜像按本机锁独立核验，历史参考文件保持原样。x86 暂无独立校准记录，任何差异均须先排查。检查关键命令有实际构建、运行测试且无依赖缺失。跨机确认 Go、Node、npm 和 Yarn 版本一致。
 
-复核通过后再逐项测量。每机包含 6 次试跑以及 6 次预热和 36 次正式回放。
+复核通过后再逐项测量。默认四项每机包含 12 次试跑、12 次预热和 72 次正式回放。
 
 ```bash
 python3 -B "$runner/run.py" measure "$experiment"

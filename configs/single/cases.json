@@ -1,4 +1,18 @@
 {
-  "httpexpect": {},
-  "sucrase": {}
+  "httpexpect": {
+    "image": "",
+    "template": ""
+  },
+  "sucrase": {
+    "image": "",
+    "template": ""
+  },
+  "kong": {
+    "image": "",
+    "template": ""
+  },
+  "zod": {
+    "image": "",
+    "template": ""
+  }
 }

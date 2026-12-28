@@ -1,11 +1,13 @@
 # 单实例回放
 
-只编辑仓库外的 `$SINGLE_INPUTS/cases.json`。文件中有几个项目，就按书写顺序串行执行几个。命令行无需指定语言或项目。内置的四个项目可任意组合，每个项目都有固定的轨迹、镜像要求和验收规则。
+只编辑仓库外的 `$SINGLE_INPUTS/cases.json`。文件中有几个项目，就按书写顺序串行执行几个。命令行无需指定语言或项目。内置的六个项目可任意组合，每个项目都有固定的轨迹、镜像要求和验收规则。
 
 | 项目名 | 负载 | 准备说明 |
 | --- | --- | --- |
 | httpexpect | Go | [工具链和模块缓存](go-ts.md) |
 | sucrase | TypeScript | [Node 与 Yarn 离线依赖](go-ts.md) |
+| kong | Go · alecthomas/kong #169 | [工具链和模块缓存](go-ts.md) |
+| zod | TypeScript · fabien0102/ts-to-zod #240 | [ts-node 和 npm 离线依赖](go-ts.md) |
 | jdbc | Java | [JDBC 输入](java.md) |
 | refine | Java | [OpenRefine 输入](java.md) |
 
@@ -25,18 +27,32 @@ python3 -B "$runner/prepare_inputs.py" "$SINGLE_INPUTS" --verify-only
 python3 -B "$runner/run.py" check preview --dry-run
 ```
 
-包内附两条轨迹和[默认清单](../../configs/single/cases.json)，不含镜像或模板。只测一个项目时删去其他键。加入 Java 时，先在同一输入目录补齐对应原件和适用的 x86 参考。只做轨迹校验和预览时，各项目的值可以是空对象。
+包内附四条轨迹和[默认清单](../../configs/single/cases.json)，不含镜像或模板。只测一个项目时删去其他键。加入 Java 时，先在同一输入目录补齐对应原件和适用的 x86 参考。只做轨迹校验和预览时，image 和 template 可以留空。
 
 ```json
 {
-  "httpexpect": {},
-  "sucrase": {}
+  "httpexpect": {
+    "image": "",
+    "template": ""
+  },
+  "sucrase": {
+    "image": "",
+    "template": ""
+  },
+  "kong": {
+    "image": "",
+    "template": ""
+  },
+  "zod": {
+    "image": "",
+    "template": ""
+  }
 }
 ```
 
 ## 准备测试机
 
-按[实验流程](../../docs/workflow.md)完成独占机器预检和环境快照。按[主机要求](java.md#开跑前)准备工具和平台，在本机清单中补齐每个项目的模板 ID。httpexpect、sucrase 另填本机架构的完整镜像引用。jdbc、refine 的镜像已按架构锁定，只填 template。下例演示混合项目，使用前替换示例值，摘要必须是 64 位小写十六进制数。
+按[实验流程](../../docs/workflow.md)完成独占机器预检和环境快照。按[主机要求](java.md#开跑前)准备工具和平台，在本机清单中补齐每个项目的模板 ID。httpexpect、sucrase、kong、zod 另填本机架构的完整镜像引用。jdbc、refine 的镜像已按架构锁定，只填 template。下例演示混合项目，使用前替换示例值，摘要必须是 64 位小写十六进制数。
 
 ```json
 {
