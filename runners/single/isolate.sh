@@ -39,9 +39,8 @@ inside() {
     # Docker export does not populate the runtime-generated hosts file.
     [[ ! -L $root/etc/hosts ]] || die 'unsafe hosts file'
     if [[ ! -s $root/etc/hosts ]]; then
-        getent ahostsv4 localhost | awk 'NR==1 {print $1, "localhost"}' > "$root/etc/hosts"
-        getent hosts localhost | awk 'NR==1 && $1 ~ /:/ {print $1, "localhost ip6-localhost"}' >> "$root/etc/hosts"
-        test -s "$root/etc/hosts"
+        # With only lo up, getent ahostsv4 can reject even localhost.
+        printf '127.0.0.1 localhost\n::1 localhost ip6-localhost\n' > "$root/etc/hosts"
     fi
     # Java uses getpwuid() for user.home, even when HOME is set. Only change
     # the private upper layer. The image and host account databases stay intact.

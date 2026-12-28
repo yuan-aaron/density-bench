@@ -34,10 +34,11 @@ class SelectionTests(unittest.TestCase):
         for directory in (self.inputs, self.prep):
             (directory / "cases.json").write_text(json.dumps(self.manifest))
 
-    def test_default_four_projects_allow_blanks_only_in_preview(self):
+    def test_default_six_projects_allow_blanks_only_in_preview(self):
         defaults = experiment.ROOT / "configs/single"
         self.assertEqual(selection.load(defaults, ready=False),
-                         {"httpexpect": {}, "sucrase": {}, "kong": {}, "zod": {}})
+                         {"httpexpect": {}, "sucrase": {}, "kong": {}, "zod": {},
+                          "jdbc": {}, "refine": {}})
         with self.assertRaisesRegex(ValueError, "immutable"):
             selection.load(defaults)
         for name, workdir in (("kong", "/kong"), ("zod", "/ts-to-zod")):
