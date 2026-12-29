@@ -450,9 +450,9 @@ def audit(inst,d,phase):
     if not inst.sid:check(data["allowed_mems"]==MEMS,"invalid process memory mask")
     check(data["cpu_max"]=="200000 100000","CPU quota mismatch")
     if inst.sid:check(data.get("oom_kill")=="0" and data["allowed_mems"]=="0","sandbox OOM or guest memory mask")
+    if phase=="before":experiment.verify_workspace(case, spec["digest"], data)
     if not JAVA:
         if phase=="before":
-            check(data["git_status_sha256"]==hashlib.sha256(b"").hexdigest(),"initial source tree dirty")
             check(data["parallelism"]=="2" and data["runtime"] and data["deps_sha256"],"runtime mismatch")
         else:
             for name,field in (("changes.diff","patch"),("submitted.patch","artifact")):
@@ -462,11 +462,9 @@ def audit(inst,d,phase):
         return data
     if phase=="before":
         check(int(data['jar_count'])==JARS and data['settings_sha256']==spec['settings_sha256'],"JAR count or settings")
-        check(("17.0.19+13" if JDBC else "21.0.11+13") in data['java_release'] and "21.0.11+13" in data["maven_jdk_release"],"JDK drift")
-        if JDBC:check("/opt/bisheng-jdk-21" in data['mavenrc'],"Maven JDK")
-        check(data.get("maven_runtime","").rstrip(",")=="21.0.11" and data.get("maven_version")=="3.9.16","Maven runtime version")
+        for field in ("java_release", "maven_jdk_release", "maven_version", "maven_runtime"):
+            check(data.get(field), "missing " + field)
         check(data['first_artifacts']=="0" and data.get('first_runtime_jars','0')=="0","preexisting build output")
-        check(data['git_status_sha256']==hashlib.sha256(b"").hexdigest(),"initial source tree dirty")
         for variant in ("default","maven"):
             for flag,value in {"InitialHeapSize":"67108864","MaxHeapSize":"1073741824","ActiveProcessorCount":"2",
                 "ParallelGCThreads":"2","ConcGCThreads":"1","CICompilerCount":"2","UseG1GC":"true",

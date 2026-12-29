@@ -16,6 +16,8 @@
 | jdbc | Java | [JDBC 输入](java.md) |
 | refine | Java | [OpenRefine 输入](java.md) |
 
+各项目沿用镜像内的工具版本，无需在 cases.json 填版本号。预检在 before.txt 中记录实际版本，并核对同一项目的裸机、Docker 和沙箱是否一致。Go 和 TS 镜像缺少 Python 3 时记录为 absent，轨迹直接调用 python3 时仍要求它可用。旧版 Node 缺少 os.availableParallelism 时，使用限额后的 os.cpus 数量。宿主机的执行器和 SDK 要求不变。
+
 ## 从离线包开始
 
 将整个 density-bench-single 目录传到测试机的 /home 下。先验包，再编辑本机清单。在新目录中执行一次以下命令。已有 repo 时请保留原实验，使用新目录解包。
@@ -132,6 +134,7 @@ python3 -B runners/single/analyze.py "$arm_experiment" --compare "$x86_experimen
 | images、reference_sha256 | 两种架构分别锁定镜像和参考文件。仓库保留已核实的 Java 值。Go 和 TS 的空值表示尚无已发布的单实例记录。每台机器的实测值写入 approved.json 的 cases 下，保留本机架构键，不改 Git 配置 |
 | source_images、seed_sha256 | Go 和 TS 初次校准使用的源镜像标签和历史工作量参考摘要。首次校准仍须匹配原轨迹、退出码、管道及补丁。历史并发参考不计作本机实测 |
 | groups | 以 1 为起点的互斥步骤分组。Java 单列 maven_s 和 java_s，other_s 只含剩余步骤。与旧版仅扣除 Maven 的 other_s 口径不同 |
+| initial_workspace | 可选。按镜像摘要限定历史工作区的文件和 Git 状态摘要，仅用于原 ARM Vuex 的已知锁文件差异。其他镜像仍须工作树干净 |
 | min_seconds | 关键步骤的验收下限。0 表示只检查状态、输出等证据。observed_seconds 保存本次校准实测秒数，group_seconds 是各组累计秒数。单次校准不会自动改写下限 |
 | artifacts | Java 保存输入 JAR 数、类文件和运行依赖数。Go、TS 保存依赖文件摘要 deps_sha256，另验收源码差异和提交补丁，不推断编译产物数量 |
 

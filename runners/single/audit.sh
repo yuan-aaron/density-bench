@@ -8,12 +8,8 @@ project=$(cat /runner/workdir)
 test "$(readlink -f /testbed)" = "$project"
 if [[ $project == /mssql-jdbc ]];then
     target=target/classes
-    mjdk=/opt/bisheng-jdk-21
-    extra=(/etc/mavenrc /opt/bisheng-jdk-21/release /opt/bisheng-jdk-21/bin/java /opt/replay-python/bin/python3.11 /usr/local/bin/python3)
 else
     target=main/webapp/WEB-INF/classes
-    mjdk=/opt/java/openjdk
-    extra=(/usr/bin/python3)
 fi
 home=/root/.m2
 case "$project" in
@@ -61,7 +57,12 @@ if [[ $k == before ]];then
     printf 'git_status_sha256='
     git status --porcelain | sha256sum | cut -d' ' -f1
     if [[ $home == /root ]]; then
-        printf 'python='; python3 --version
+        if command -v python3 >/dev/null || [[ -e /runner/needs-python3 ]]; then
+            python_version=$(python3 --version 2>&1)
+            printf 'python=%s\n' "$python_version"
+        else
+            echo python=absent
+        fi
         if [[ $project == /datree || $project == /konstraint || $project == /httpexpect || $project == /kong ]]; then
             test "$GOPROXY" = off && test "$GOTOOLCHAIN" = local || exit 18
             test "$GOFLAGS" = -p=2
@@ -70,7 +71,9 @@ if [[ $k == before ]];then
             deps=("$(go env GOMODCACHE)")
             tools=(go)
         else
-            test "$(node -v)" = v20.20.2
+            node_version=$(node -v)
+            npm_version=$(npm -v)
+            test -n "$node_version" && test -n "$npm_version" || exit 18
             test "$(npm config get offline)" = true
             printf 'parallelism='
             node -e 'const os=require("os"); if(os.cpus().length!==2) process.exit(1); console.log(os.availableParallelism())'
@@ -90,9 +93,10 @@ if [[ $k == before ]];then
             [[ -x node_modules/.bin/tsc || -x $package/node_modules/.bin/tsc ]]
             tools=(node npm npx)
             if [[ $project == /sucrase ]]; then
-                test "$(yarn --version)" = 1.22.22
+                yarn_version=$(yarn --version)
+                test -n "$yarn_version"
                 test -x node_modules/.bin/mocha
-                printf 'runtime=%s npm=%s yarn=%s\n' "$(node -v)" "$(npm -v)" "$(yarn --version)"
+                printf 'runtime=%s npm=%s yarn=%s\n' "$node_version" "$npm_version" "$yarn_version"
                 deps+=(/opt/yarn-mirror /root/.cache/yarn/v6)
                 tools+=(yarn)
                 grep -q -- --offline "$(command -v yarn)"
@@ -102,7 +106,7 @@ if [[ $k == before ]];then
                 else
                     node -e 'const s=require(process.argv[1]).scripts; if (!s[process.argv[3]] || !s[process.argv[2]]) process.exit(1)' "./$package/package.json" "$build_script" "$test_script"
                 fi
-                printf 'runtime=%s npm=%s\n' "$(node -v)" "$(npm -v)"
+                printf 'runtime=%s npm=%s\n' "$node_version" "$npm_version"
             fi
         fi
         printf 'tools_sha256='
@@ -119,21 +123,30 @@ if [[ $k == before ]];then
     find /root/.m2/repository -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1
     printf 'settings_sha256='; sha256sum /root/.m2/settings.xml | cut -d' ' -f1
     grep -q '<offline>true</offline>' /root/.m2/settings.xml
+    # Maven can select a different JDK through mavenrc. Query the launcher itself.
+    mvn_info=$(mvn -v 2>&1 | sed -E 's/\x1b\[[0-9;]*m//g')
+    mjdk=$(sed -nE 's/^Java version: .*, runtime: (.*)$/\1/p; s/^Java home: (.*)$/\1/p' <<< "$mvn_info" | head -n1)
+    test -x "$mjdk/bin/java" || { echo "Cannot resolve Maven Java runtime" >&2; exit 18; }
+    awk '/^Apache Maven / {print "maven_version=" $3} /^Java version:/ {sub(/,$/,"",$3); print "maven_runtime=" $3}' <<< "$mvn_info"
+    printf 'maven_java_home=%s\n' "$mjdk"
+    python_bin=$(python3 -c 'import sys; print(sys.executable)')
+    extra=()
+    if [[ -f /etc/mavenrc ]]; then extra+=(/etc/mavenrc); fi
     printf 'core_sha256='
-    sha256sum /bin/bash /etc/profile /etc/profile.d/*.sh /root/.bashrc /root/.profile /usr/share/maven/bin/mvn /opt/java/openjdk/{release,bin/java} "${extra[@]}" | sha256sum | cut -d' ' -f1
-    printf 'java_release='; grep '^JAVA_RUNTIME_VERSION=' /opt/java/openjdk/release
-    printf 'maven_jdk_release='; grep '^JAVA_RUNTIME_VERSION=' "$mjdk/release"
-    if [[ -f /etc/mavenrc ]]; then printf 'mavenrc='; cat /etc/mavenrc; fi
+    sha256sum /bin/bash /etc/profile /etc/profile.d/*.sh /root/.bashrc /root/.profile \
+        "$(command -v mvn)" "$JAVA_HOME"/{release,bin/java} "$mjdk"/{release,bin/java} \
+        "$(command -v python3)" "$python_bin" "${extra[@]}" | sha256sum | cut -d' ' -f1
+    printf 'java_release='; grep -E '^JAVA_(RUNTIME_)?VERSION=' "$JAVA_HOME/release" | sort | head -n1
+    printf 'maven_jdk_release='; grep -E '^JAVA_(RUNTIME_)?VERSION=' "$mjdk/release" | sort | head -n1
     for variant in default maven;do
         if [[ $variant == default ]]; then bin=$JAVA_HOME/bin/java; else bin=$mjdk/bin/java;fi
         "$bin" -XX:+PrintFlagsFinal -version 2>&1 | awk -v mode="$variant" '$2 ~ /^(ActiveProcessorCount|InitialHeapSize|MaxHeapSize|ParallelGCThreads|ConcGCThreads|CICompilerCount|UseG1GC|UseLargePages|UseTransparentHugePages|UseContainerSupport)$/ {print mode "_" $2 "=" $4}'
     done
-    mvn -v 2>&1 | sed -E 's/\x1b\[[0-9;]*m//g' | awk '/^Apache Maven / {print "maven_version=" $3} /^Java version:/ {print "maven_runtime=" $3}'
     printf 'python='; python3 --version
     printf 'shell=%s\n' "$BASH_VERSION"
     printf 'env_sha256='
     env | grep -v -E '^(_|PWD|OLDPWD|SHLVL|HOSTNAME)=' | LC_ALL=C sort | sha256sum | cut -d' ' -f1
-    printf 'java_toolchain=%s|%s|%s|%s|%s\n' "$JAVA_HOME" "$MAVEN_HOME" "$LANG" "$TZ" "$PATH"
+    printf 'java_toolchain=%s|%s|%s|%s|%s\n' "$JAVA_HOME" "${MAVEN_HOME:-}" "$LANG" "$TZ" "$PATH"
     if [[ $project == /OpenRefine ]];then
         printf 'first_runtime_jars=%s\n' "$(find main/webapp/WEB-INF/lib -name '*.jar' -type f 2>/dev/null | wc -l || true)"
     fi

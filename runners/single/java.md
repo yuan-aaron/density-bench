@@ -51,6 +51,8 @@ python3 -B runners/single/prepare_inputs.py "$SINGLE_INPUTS" --arch "$arch" --ve
 
 ### 2. 准备本机镜像与模板
 
+单实例准备保留镜像自带的 JDK。预检从 JAVA_HOME 和 mvn -v 读取默认 JDK、Maven 实际使用的 JDK 以及 Maven 版本，允许同一镜像里两套 JDK 不同。三种环境必须一致。两条 Java 轨迹都调用 python3，镜像仍需具备可用的 Python 3 和离线 Maven 配置。
+
 按[实验流程](../../docs/workflow.md)固定完整提交，按目标机建卡并通过预检，保留 `experiment`、`work` 和 `$work/preflight.json`。以下步骤仅在获准的 Linux 测试机上执行。SDK 固定为 `cubesandbox==0.7.3`，与并发测试的虚拟环境分开。确认有 GNU tar、Git、静态编译工具、Docker、CubeSandbox 本机服务及 `cubecli`、`cubemastercli`，解包前工作盘至少剩余 25 GiB。
 
 在获准联网时，对上一步的两份完整引用分别执行 `docker pull "$IMAGE"`。离线部署时导入同摘要的镜像，确认 `docker image inspect "$IMAGE"` 能按摘要查到正确架构的镜像且 `RepoDigests` 匹配。普通标签或只有镜像 ID 的副本不能代替摘要。请平台管理员用对应镜像准备两份 READY 模板，分别限 2 vCPU、4 GiB。模板 ID 和平台版本文件因机器而异，不能照搬其他测试机的取值。

@@ -1,5 +1,6 @@
 """Generate the same command scripts for native, runc and CubeSandbox."""
 from pathlib import Path
+import re
 import shlex
 import shutil
 
@@ -15,6 +16,8 @@ def prepare(out, trace, env, meter=HERE / "meter"):
         target.chmod(0o755)
     if trace["language"] == "ts":
         shutil.copyfile(HERE / "quota.cjs", directory / "quota.cjs")
+    if any(re.search(r"(?<![\w.-])python3(?![\w.-])", step["action"]) for step in trace["steps"]):
+        (directory / "needs-python3").touch()
     (directory / "workdir").write_text(trace["workdir"] + "\n")
     (directory / "tmpfs_upper").touch()
     prefix = 'export PATH="$REPLAY_PATH" HOME=/root\n'

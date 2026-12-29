@@ -127,7 +127,7 @@ def main():
             ids = [case["instance_id"] for case in cases.values()]
             subprocess.run([sys.executable, "-B", "suite/prepare.py", "extract", "--root", str(BASE), *ids],
                            cwd=BASE, check=True, umask=0o022)
-            subprocess.run([sys.executable, "-B", "suite/seed.py", *ids], cwd=BASE, check=True, umask=0o022)
+            subprocess.run([sys.executable, "-B", "suite/seed.py", "--keep-image-jdk", *ids], cwd=BASE, check=True, umask=0o022)
     except (KeyError, TypeError, ValueError, OSError) as error:
         parser.error(str(error))
 

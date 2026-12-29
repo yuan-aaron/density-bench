@@ -526,6 +526,12 @@
     "source_commit": "4edbc13",
     "image_case": "vuex-smart-module",
     "workdir": "/vuex-smart-module",
+    "initial_workspace": {
+      "sha256:b11f3f31d3a755c97278ae857d91ab8c42625ea02a509378efb31ca42b9e230e": {
+        "workspace_sha256": "c5c4c68aeefc42e76c73ac7de2d05bc039f1dd3e5b438f43b41b56fa5ad8149c",
+        "git_status_sha256": "bba2608d4d17e7b273e9e01fd16bdbd44239c526285bf33d0cfb1439aa4edbe1"
+      }
+    },
     "steps": 77,
     "trace_sha256": "1ca08cf35de6ccc18681e1b478739170f43f8e731b20d6deffb66aa317f7ad2c",
     "groups": {

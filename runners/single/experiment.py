@@ -59,6 +59,18 @@ def revision(root):
     return git("rev-parse", "HEAD")
 
 
+def verify_workspace(spec, image_digest, data):
+    """Only reviewed image digests can start with tracked or untracked changes."""
+    expected = spec.get("initial_workspace", {}).get(image_digest)
+    if expected is None:
+        if data["git_status_sha256"] != hashlib.sha256(b"").hexdigest():
+            raise ValueError("initial source tree dirty")
+        return
+    for field in ("workspace_sha256", "git_status_sha256"):
+        if data[field] != expected[field]:
+            raise ValueError(f"initial workspace changed: {field}")
+
+
 def verify_snapshot(path, expected):
     """Apply the same host baseline to live checks and offline review."""
     actual = json.loads(path.read_text())

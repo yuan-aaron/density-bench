@@ -53,15 +53,15 @@ python3 -B "$runner/prepare_inputs.py" "$SINGLE_INPUTS" --arch "$arch" --verify-
 
 ## 2. 锁定镜像和模板
 
-从指南的 `manifest-54.csv` 按实例名和平台查找源镜像。准备阶段在可联网环境补齐依赖，打包为各架构可供 Docker 和模板共同使用的离线镜像。不得只修改裸机解包目录。使用可信镜像，清除凭据和无关缓存，确保工作树干净。测量时禁用测试命令外网访问，保留回环及沙箱控制通道。
+从指南的 `manifest-54.csv` 按实例名和平台查找源镜像。准备阶段在可联网环境补齐依赖，打包为各架构可供 Docker 和模板共同使用的离线镜像。不得只修改裸机解包目录。使用可信镜像，清除凭据和无关缓存，默认要求工作树干净。原 ARM Vuex 密度镜像自带 yarn.lock 改动和 package-lock.json，使用该镜像时保留原文件。执行器按镜像摘要核验登记的工作区和 Git 状态。测量时禁用测试命令外网访问，保留回环及沙箱控制通道。
 
-- 四个镜像都需要 Bash、Python 3、Git、GNU coreutils、util-linux、可用的 /root 和 /tmp。默认四项的工作目录分别为 /datree、/konstraint、/urql 和 /vuex-smart-module，保留 .git，/testbed 可缺省或为指向对应目录的软链接。项目和 /root 会分别复制到 2 GiB tmpfs，计入实例内存，请给编译和测试留足空间。
+- 仅在轨迹直接调用 python3 时要求镜像提供 Python 3。四个镜像都需要 Bash、Git、GNU coreutils、util-linux、可用的 /root 和 /tmp。默认四项的工作目录分别为 /datree、/konstraint、/urql 和 /vuex-smart-module，保留 .git，/testbed 可缺省或为指向对应目录的软链接。项目和 /root 会分别复制到 2 GiB tmpfs，计入实例内存，请给编译和测试留足空间。
 - Go 需预装匹配 go.mod 的工具链和完整模块缓存。执行器优先选用已缓存的 toolchain 指令对应版本，禁用工具链和模块下载，使用 GOMAXPROCS=2 和 GOFLAGS=-p=2。首步按原命令清空构建缓存。
-- urql 和 Vuex Smart Module 需要 Node 20.20.2、npm、npx、项目本地的 tsc 和完整 node_modules。核对 urql 根目录的 build、test 脚本和 Vuex Smart Module 的 build、test:unit 脚本及本地 Jest。
-- Sucrase 需要 Node 20.20.2、npm、Yarn 1.22.22、项目 node_modules、/opt/yarn-mirror 和 /root/.cache/yarn/v6。参考[现有离线准备逻辑](../density-native/suite/preload_yarn.py)打包 Node、Yarn 离线包装脚本、镜像源和缓存。该脚本依赖其他项目，不能在仅含默认项目的工作区直接运行。原始 SWR 标签不保证具备这些依赖。执行器通过 NODE_OPTIONS 限制 Node 的 os.cpus 和 os.availableParallelism，空实例阶段核实为 2。
+- urql 和 Vuex Smart Module 需要 Node、npm、npx、项目本地的 tsc 和完整 node_modules。核对 urql 根目录的 build、test 脚本和 Vuex Smart Module 的 build、test:unit 脚本及本地 Jest。
+- Sucrase 需要 Node、npm、Yarn、项目 node_modules、/opt/yarn-mirror 和 /root/.cache/yarn/v6。参考[现有离线准备逻辑](../density-native/suite/preload_yarn.py)打包 Node、Yarn 离线包装脚本、镜像源和缓存。该脚本依赖其他项目，不能在仅含默认项目的工作区直接运行。原始 SWR 标签不保证具备这些依赖。执行器通过 NODE_OPTIONS 限制 Node 的 os.cpus 和 os.availableParallelism，空实例阶段核实为 2。
 - 按平台核实镜像仓库摘要、源码提交、可执行工具及依赖版本。使用 docker image inspect 确认本机能按完整 RepoDigest 读取镜像。用同一用户态制作带 envd 的 READY 模板，每个项目各一个。按 Java 步骤核实机器和模板归属。
 
-- ts-to-zod 需要 Node 20.20.2、npm、npx、项目本地的 ts-node、tsc 和 npm test 所需依赖。无需 Sucrase 专用的 Yarn 缓存。
+- ts-to-zod 需要 Node、npm、npx、项目本地的 ts-node、tsc 和 npm test 所需依赖。无需 Sucrase 专用的 Yarn 缓存。
 
 在每台机器的 `$SINGLE_INPUTS/cases.json` 中填写 template。按[统一入口](README.md#准备测试机)采集本机 Docker 摘要、准备输入、解包和编译计时器。
 
@@ -79,7 +79,7 @@ python3 -B "$runner/run.py" check "$experiment"
 python3 -B "$runner/run.py" trial "$experiment"
 ```
 
-核对每个试跑目录的 commands.log、steps.jsonl、changes.diff、submitted.patch、before.txt 和 result.json。首次校准对照[历史 ARM 工作量参考](../../perf-results/native55/kp/reference/)，试跑和测量对照本机审核过的裸机结果。检查关键命令有实际构建、运行测试且无依赖缺失。跨机确认 Go、Node、npm 和 Yarn 版本一致。
+核对每个试跑目录的 commands.log、steps.jsonl、changes.diff、submitted.patch、before.txt 和 result.json。首次校准对照[历史 ARM 工作量参考](../../perf-results/native55/kp/reference/)，试跑和测量对照本机审核过的裸机结果。检查关键命令有实际构建、运行测试且无依赖缺失。跨机分析时请对照各自的工具版本，记录可能影响结果的差异。
 
 复核通过后再逐项测量。默认四项每机包含 4 次裸机校准、12 次试跑、12 次预热和 36 次正式回放（预热 1 次、正式 3 轮）。
 
