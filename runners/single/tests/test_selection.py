@@ -37,7 +37,8 @@ class SelectionTests(unittest.TestCase):
     def test_default_six_projects_allow_blanks_only_in_preview(self):
         defaults = experiment.ROOT / "configs/single"
         manifest, counts = selection.load_config(defaults, ready=False)
-        self.assertEqual(counts, {"warmup": 1, "rounds": 3})
+        self.assertEqual(counts, {"warmup": 1, "rounds": 3,
+                                  "environments": ["native", "container", "sandbox"]})
         self.assertEqual(manifest,
                          {"datree": {}, "konstraint": {}, "urql": {}, "vuex-smart-module": {},
                           "jdbc": {}, "refine": {}})
@@ -101,16 +102,34 @@ class SelectionTests(unittest.TestCase):
 
     def test_rounds_are_saved_per_experiment_not_per_image(self):
         path = self.inputs / "cases.json"
-        self.assertEqual(selection.load_config(self.inputs)[1], {"warmup": 1, "rounds": 6})
+        self.assertEqual(selection.load_config(self.inputs)[1],
+                         {"warmup": 1, "rounds": 6, "environments": ["native", "container", "sandbox"]})
         config = dict(warmup=0, rounds=1, cases=self.manifest)
         path.write_text(json.dumps(config))
         with patch.object(experiment, "ROOT", self.root), patch.object(subprocess, "run") as call:
             run.run("check", self.work, self.inputs)
-            self.assertEqual(json.loads((self.work / "cases.json").read_text()), config)
+            self.assertEqual(json.loads((self.work / "cases.json").read_text()),
+                             dict(config, environments=["native", "container", "sandbox"]))
             path.write_text(json.dumps(dict(config, rounds=3)))
             with self.assertRaisesRegex(ValueError, "rounds changed"):
                 run.run("calibrate", self.work, self.inputs)
             self.assertEqual(call.call_count, len(self.manifest))
+
+    def test_environments_select_a_subset_and_default_to_all(self):
+        path = self.inputs / "cases.json"
+        for environments, expected in (
+                (None, ["native", "container", "sandbox"]),
+                (["sandbox"], ["sandbox"]),
+                (["sandbox", "native"], ["native", "sandbox"])):
+            config = {"cases": self.manifest}
+            if environments is not None:
+                config["environments"] = environments
+            path.write_text(json.dumps(config))
+            self.assertEqual(selection.load_config(self.inputs)[1]["environments"], expected)
+        for environments in ([], "sandbox", ["native", "native"], ["gpu"], [1], None, {}):
+            path.write_text(json.dumps({"cases": self.manifest, "environments": environments}))
+            with self.subTest(environments=environments), self.assertRaises(ValueError):
+                selection.load_config(self.inputs)
 
     def test_invalid_counts_and_mixed_schemas(self):
         for fields in (dict(warmup=-1), dict(warmup=True), dict(rounds=0), dict(rounds=2.5),

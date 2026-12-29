@@ -99,3 +99,18 @@ class ExperimentTests(unittest.TestCase):
         self.assertEqual(orders[6:], [order for _, _, order in schedule[1:]])
         self.assertEqual(list(experiment.schedule("trial", 2, 3)), [(0, "trial", experiment.ENVIRONMENTS)])
         self.assertEqual(list(experiment.schedule("calibrate", 2, 3)), [(0, "calibrate", ("native",))])
+
+    def test_schedule_only_selected_environments(self):
+        self.assertEqual(list(experiment.schedule("trial", 2, 3, ["sandbox"])),
+                         [(0, "trial", ("sandbox",))])
+        self.assertEqual(list(experiment.schedule("measure", 1, 2, ["sandbox"])),
+                         [(0, "warmup", ("sandbox",)), (1, "measure", ("sandbox",)),
+                          (2, "measure", ("sandbox",))])
+        orders = [order for _, _, order in experiment.schedule("measure", 0, 3, ["sandbox", "native"])]
+        self.assertEqual(orders, [("native", "sandbox"), ("sandbox", "native"), ("native", "sandbox")])
+        self.assertEqual(list(experiment.schedule("calibrate", 0, 1, ["sandbox"])),
+                         [(0, "calibrate", ("native",))])
+        with self.assertRaises(ValueError):
+            list(experiment.schedule("trial", 0, 1, []))
+        with self.assertRaises(ValueError):
+            list(experiment.schedule("trial", 0, 1, ["native", "native"]))

@@ -127,6 +127,12 @@ class SingleTests(unittest.TestCase):
         self.assertEqual(result["sandbox_arm_vs_x86_pct"], 100)
         with self.assertRaises(ValueError):
             list(analyze.compare(rows + rows))
+        subset = [row for row in rows if row["environment"] == "sandbox"]
+        result, = analyze.compare(subset)
+        self.assertEqual(result["aarch64_sandbox"], 30)
+        self.assertNotIn("aarch64_native", result)
+        self.assertIsNone(result["aarch64_sandbox_vs_native_pct"])
+        self.assertEqual(result["sandbox_arm_vs_x86_pct"], 100)
 
     def test_long_payload_and_pipeline_capture(self):
         import subprocess
@@ -147,12 +153,15 @@ class SingleTests(unittest.TestCase):
             self.assertIn("__REPLAY_PIPE__0 1 0", result.stderr)
 
     def test_full_summary_excludes_warmup_and_rechecks_totals(self):
-        for counts in ({}, {"warmup": 0, "rounds": 1}, {"warmup": 1, "rounds": 3}, {"warmup": 2, "rounds": 3}):
+        for counts in ({}, {"warmup": 0, "rounds": 1}, {"warmup": 1, "rounds": 3}, {"warmup": 2, "rounds": 3},
+                       {"warmup": 0, "rounds": 1, "environments": ["sandbox"]},
+                       {"warmup": 1, "rounds": 2, "environments": ["native", "sandbox"]}):
             with self.subTest(counts=counts):
                 self.check_summary(counts)
 
     def check_summary(self, counts):
         warmup, rounds = counts.get("warmup", 1), counts.get("rounds", 6)
+        envs = counts.get("environments", list(experiment.ENVIRONMENTS))
         # Simulate the two stage gates separately from per-run validation.
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
@@ -173,7 +182,7 @@ class SingleTests(unittest.TestCase):
                 write(batch / "verified.json", {"valid": True})
                 for file in ("before.json", "after.json"):
                     write(batch / file, {})
-                for env in experiment.ENVIRONMENTS:
+                for env in envs:
                     for rep in range(warmup + rounds):
                         seconds = 100 if rep < warmup else rep - warmup + 1
                         folder = batch / f"{env}-{rep}"
@@ -189,10 +198,11 @@ class SingleTests(unittest.TestCase):
             with patch.object(experiment, "require_previous"), patch.object(checks, "check", return_value=[]):
                 rows = analyze.summarize(work, "test")
                 self.assertEqual({r["n"] for r in rows}, {rounds})
+                self.assertEqual({r["environment"] for r in rows}, set(envs))
                 self.assertEqual({r["sd_s"] is None for r in rows}, {rounds == 1})
                 self.assertEqual({r["median_s"] for r in rows if r["metric"] == "command_s"},
                                  {(rounds + 1) / 2 * spec["steps"] for spec in GO_TS_CASES.values()})
-                sample = work / f"raw/measure-zod/native-{warmup}/result.json"
+                sample = work / f"raw/measure-zod/{envs[0]}-{warmup}/result.json"
                 write(sample, dict(json.loads(sample.read_text()), tsc_s=0))
                 with self.assertRaisesRegex(ValueError, "inconsistent tsc"):
                     analyze.summarize(work, "test")

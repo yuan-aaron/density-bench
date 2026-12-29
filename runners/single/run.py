@@ -13,6 +13,7 @@ import selection
 def run(mode, work, inputs, qemu=None, dry_run=False):
     manifest, counts = selection.load_config(inputs, ready=not dry_run)
     print(mode, " -> ".join(manifest), flush=True)
+    print("environments:", ",".join(counts["environments"]), flush=True)
     if mode == "measure":
         print(f"per environment: warmup={counts['warmup']} rounds={counts['rounds']}", flush=True)
     if dry_run:

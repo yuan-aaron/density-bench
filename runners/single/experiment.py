@@ -19,21 +19,41 @@ n, c, s = ENVIRONMENTS
 ORDERS = (ENVIRONMENTS, (s, c, n), (c, n, s), (c, s, n), (n, s, c), (s, n, c))
 # A partial block starts with three rotations so each environment occupies every position.
 ROTATIONS = (ENVIRONMENTS, (c, s, n), (s, n, c), (s, c, n), (c, n, s), (n, s, c))
-LEGACY_COUNTS = {"warmup": 1, "rounds": 6}
+LEGACY_COUNTS = {"warmup": 1, "rounds": 6, "environments": list(ENVIRONMENTS)}
 
 
-def schedule(mode, warmup, rounds):
+def normalize_environments(environments):
+    if not isinstance(environments, (list, tuple)) or not environments:
+        raise ValueError("environments must be a non-empty list")
+    if any(type(name) is not str or name not in ENVIRONMENTS for name in environments):
+        raise ValueError("environments must be selected from: " + ", ".join(ENVIRONMENTS))
+    if len(set(environments)) != len(environments):
+        raise ValueError("environments must not repeat")
+    return [name for name in ENVIRONMENTS if name in environments]
+
+
+def environment_orders(environments):
+    if tuple(environments) == ENVIRONMENTS:
+        return ORDERS, ROTATIONS
+    # For one or two environments, cyclic rotations cover every order.
+    orders = tuple(environments[i:] + environments[:i] for i in range(len(environments)))
+    return orders, orders
+
+
+def schedule(mode, warmup, rounds, environments=ENVIRONMENTS):
     """Yield the directory index, phase and environment order for one project."""
+    envs = tuple(normalize_environments(environments))
     if mode == "calibrate":
         yield 0, mode, ("native",)
     elif mode == "trial":
-        yield 0, mode, ENVIRONMENTS
+        yield 0, mode, envs
     elif mode == "measure":
         for rep in range(warmup):
-            yield rep, "warmup", ENVIRONMENTS
-        complete = rounds - rounds % len(ORDERS)
+            yield rep, "warmup", envs
+        orders, rotations = environment_orders(envs)
+        complete = rounds - rounds % len(orders)
         for i in range(rounds):
-            block = ORDERS if i < complete else ROTATIONS
+            block = orders if i < complete else rotations
             yield warmup + i, "measure", block[i % len(block)]
     else:
         raise ValueError(f"unknown replay mode: {mode}")
@@ -115,7 +135,7 @@ def require_previous(raw, mode, case, inputs):
             verify_run(calibration / "native-0", "calibrate", spec, "native", 0)
         if mode == "measure":
             batch = require_stage(raw, "trial", name, expected)
-            for env in ENVIRONMENTS:
+            for env in inputs.get("environments", ENVIRONMENTS):
                 path = batch / f"{env}-0"
                 verify_run(path, "trial", spec, env, 0)
 

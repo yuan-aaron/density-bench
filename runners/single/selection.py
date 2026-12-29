@@ -3,7 +3,7 @@ import json
 import os
 import re
 
-from experiment import LEGACY_COUNTS, check_replay
+from experiment import LEGACY_COUNTS, check_replay, normalize_environments
 
 CATALOG = check_replay.CATALOG
 
@@ -25,10 +25,14 @@ def load_config(directory, *, ready=True, arch=None):
     data = json.loads((directory / "cases.json").read_text(), object_pairs_hook=unique)
     if not isinstance(data, dict):
         raise ValueError("cases.json must be an object")
-    counts = {key: data.pop(key, default) for key, default in LEGACY_COUNTS.items()}
+    counts = {}
+    for key, default in LEGACY_COUNTS.items():
+        value = data.pop(key, default)
+        counts[key] = list(value) if isinstance(value, list) else value
     for key, minimum in (("warmup", 0), ("rounds", 1)):
         if type(counts[key]) is not int or counts[key] < minimum:
             raise ValueError(f"{key} must be an integer >= {minimum}")
+    counts["environments"] = normalize_environments(counts["environments"])
     # Accept the original flat project map as well as the nested format.
     if "cases" in data and len(data) != 1:
         raise ValueError("put all projects inside cases")
@@ -81,4 +85,4 @@ def require_experiment(directory, manifest, counts):
     saved, previous = load_config(directory)
     require_same(manifest, saved)
     if previous != counts:
-        raise ValueError("warmup or rounds changed since check, use a new experiment")
+        raise ValueError("warmup or rounds changed or environments changed since check, use a new experiment")

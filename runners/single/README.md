@@ -58,6 +58,7 @@ python3 -B "$runner/run.py" check preview --dry-run
 - 轮数只控制 `measure`。裸机校准仍为一次，`trial` 仍在每个环境各执行一次。六个默认项目按 1+3 执行时，测量阶段共预热 18 次、正式回放 54 次。
 - 每满 6 轮沿用历史六种排列。余下的轮次从裸机、容器、沙箱开始轮换，配置 3 轮时每个环境在每个位置各执行一次。
 - 旧版平铺清单仍可用。省略字段时分别沿用历史值 1 和 6。要对齐历史 Java 轮数，显式写入 `"warmup": 1, "rounds": 6`。
+- `environments` 可选，默认 `["native", "container", "sandbox"]`。填写后 `check`、`trial`、`measure` 和汇总只处理所列环境，例如只跑沙箱：`"environments": ["sandbox"]`。取值必须是非空、不重复的环境列表；裸机校准仍固定执行 `native` 以生成参考基线。
 - `check` 会保存清单和轮数。只改轮数时，可沿用已准备的镜像和输入，使用新实验名从预检开始。更换项目需重新准备输入、镜像锁和工作区。
 
 用 `python3 -B "$runner/run.py" measure preview --dry-run` 查看项目顺序和轮数。

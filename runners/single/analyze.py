@@ -33,7 +33,7 @@ def summarize(work, commit):
         if plan["image_ref"] != (spec["images"][plan["arch"]] or options["image"]):
             raise ValueError(f"{case}: image changed")
         experiment.require_previous(raw, "measure", case, inputs | {k: plan[k] for k in locked})
-        for env in experiment.ENVIRONMENTS:
+        for env in counts["environments"]:
             samples = {}
             for rep, phase, _ in experiment.schedule("measure", **counts):
                 path = batch / f"{env}-{rep}"
@@ -74,16 +74,20 @@ def compare(rows):
         if row["environment"] in cell:
             raise ValueError("two experiments must use different architectures")
         cell[row["environment"]] = row["median_s"]
+    environments = [env for env in experiment.ENVIRONMENTS if any(
+        env in values for platforms in grouped.values() for values in platforms.values())]
     for (language, case, metric), platforms in grouped.items():
         result = dict(language=language, case=case, metric=metric)
         for arch, values in platforms.items():
-            for env in experiment.ENVIRONMENTS:
-                result[f"{arch}_{env}"] = values[env]
+            for env in environments:
+                result[f"{arch}_{env}"] = values.get(env)
             for a, b in (("container", "native"), ("sandbox", "native"), ("sandbox", "container")):
-                result[f"{arch}_{a}_vs_{b}_pct"] = percent(values[a], values[b])
+                result[f"{arch}_{a}_vs_{b}_pct"] = (
+                    percent(values[a], values[b]) if a in values and b in values else None)
         if len(platforms) == 2:
-            for env in experiment.ENVIRONMENTS:
-                result[f"{env}_arm_vs_x86_pct"] = percent(platforms["aarch64"][env], platforms["x86_64"][env])
+            for env in environments:
+                arm, x86 = platforms["aarch64"].get(env), platforms["x86_64"].get(env)
+                result[f"{env}_arm_vs_x86_pct"] = percent(arm, x86) if arm is not None and x86 is not None else None
         yield result
 
 

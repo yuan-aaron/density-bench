@@ -479,10 +479,11 @@ def same_inputs(left,right):
 
 def preflight(out,payload):
     sig=None
-    for envname,cls in [("native",Native),("container",Container),("sandbox",Guest)]:
+    classes={"native":Native,"container":Container,"sandbox":Guest}
+    for envname in counts["environments"]:
         guards()
         d=out/envname;d.mkdir()
-        inst=cls(d)
+        inst=classes[envname](d)
         try:
             inst.setup(payload)
             save(d/'placement.json',inst.affinity())
