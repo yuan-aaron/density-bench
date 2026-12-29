@@ -53,7 +53,7 @@ python3 -B "$runner/prepare_inputs.py" "$SINGLE_INPUTS" --arch "$arch" --verify-
 
 ## 2. 锁定镜像和模板
 
-从指南的 `manifest-54.csv` 按实例名和平台查找源镜像。准备阶段在可联网环境补齐依赖，打包为各架构可供 Docker 和模板共同使用的离线镜像。不得只修改裸机解包目录。使用可信镜像，清除凭据和无关缓存，默认要求工作树干净。原 ARM Vuex 密度镜像自带 yarn.lock 改动和 package-lock.json，使用该镜像时保留原文件。执行器按镜像摘要核验登记的工作区和 Git 状态。测量时禁用测试命令外网访问，保留回环及沙箱控制通道。
+从指南的 `manifest-54.csv` 按实例名和平台查找源镜像。准备阶段在可联网环境补齐依赖，打包为各架构可供 Docker 和模板共同使用的离线镜像。不得只修改裸机解包目录。使用可信镜像，清除凭据和无关缓存，默认要求工作树干净。原 ARM 和 x86 Vuex 密度镜像自带 yarn.lock 改动和 package-lock.json，使用该镜像时保留原文件。执行器按镜像摘要核验登记的工作区和 Git 状态。测量时禁用测试命令外网访问，保留回环及沙箱控制通道。
 
 - 仅在轨迹直接调用 python3 时要求镜像提供 Python 3。四个镜像都需要 Bash、Git、GNU coreutils、util-linux、可用的 /root 和 /tmp。默认四项的工作目录分别为 /datree、/konstraint、/urql 和 /vuex-smart-module，保留 .git，/testbed 可缺省或为指向对应目录的软链接。项目和 /root 会分别复制到 2 GiB tmpfs，计入实例内存，请给编译和测试留足空间。
 - Go 需预装匹配 go.mod 的工具链和完整模块缓存。执行器优先选用已缓存的 toolchain 指令对应版本，禁用工具链和模块下载，使用 GOMAXPROCS=2 和 GOFLAGS=-p=2。首步按原命令清空构建缓存。
