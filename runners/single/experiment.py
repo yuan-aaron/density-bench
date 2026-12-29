@@ -68,6 +68,11 @@ def directory(root, name):
     return path
 
 
+def prepared_root(work):
+    private = work / "prepared"
+    return private if private.is_dir() else ROOT / "runners/density-native"
+
+
 def revision(root):
     def git(*args):
         return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()

@@ -18,6 +18,39 @@
 
 各项目沿用镜像内的工具版本，无需在 cases.json 填版本号。预检在 before.txt 中记录实际版本，并核对同一项目的裸机、Docker 和沙箱是否一致。Go 和 TS 镜像缺少 Python 3 时记录为 absent，轨迹直接调用 python3 时仍要求它可用。旧版 Node 缺少 os.availableParallelism 时，使用限额后的 os.cpus 数量。宿主机的执行器和 SDK 要求不变。
 
+## 一条命令完成单实例测试
+
+已准备好的测试机上，在仓库根目录执行：
+
+```bash
+./run-single
+```
+
+默认读取仓库同级的 `../inputs/cases.json`。也可用 `SINGLE_INPUTS` 或 `./run-single --inputs /path/to/inputs` 指定私有输入目录，命令行优先。请勿将模板 ID 写入 Git 跟踪的样例。只想查看计划时用 `./run-single --dry-run`，不会访问 Docker 或启动实例。入口等价于 `python3 -B runners/single/run.py all`，优先使用仓库同级的 `../venv/bin/python3`，也可通过 `SINGLE_PYTHON` 指向已安装 SDK 的 Python。
+
+例如，只对 Datree 的沙箱做一次正式测量，替换示例模板 ID 后保存为私有 `cases.json`。
+
+```json
+{
+  "environments": ["sandbox"],
+  "warmup": 0,
+  "rounds": 1,
+  "cases": {
+    "datree": {"template": "tpl-example"}
+  }
+}
+```
+
+命令按顺序完成主机快照、本机镜像锁定、输入准备、计时器编译、空实例检查、裸机校准、自动复核、试跑、预热、正式测量和汇总。上例会回放三次，分别为裸机校准、沙箱试跑、沙箱正式测量。仅最后一次计入统计。未选择 sandbox 时可省略模板，仍需测试机平台监控服务。自动复核会重算校准结果、检查命令状态、补丁及证据摘要，在 approved.json 标注 `approval_mode=automatic`。需人工审查日志时使用下方分阶段命令。
+
+默认生成时间和架构组成的实验名，也可以指定 `./run-single my-run-01`。已有目录不会覆盖。失败后保留现场，查看 `perf-results/<实验名>/` 下的分阶段日志。成功后查看 `results/summary.csv` 和 `results/comparison.csv`。单环境没有可比较的百分比，相关列为空。
+
+### 每台机器首次准备
+
+- 按下文准备可信的独占测试机、离线轨迹、对应镜像和 READY 模板。镜像需要已导入本机 Docker。私有目录需包含所选项目的 `*.replay.json` 和所需参考文件。镜像摘要可由 `images.<架构>.json` 提供，也可按清单和项目默认镜像从本机 Docker 读取。使用派生镜像时务必指定对应摘要。一键模式允许从完整镜像清单选择部分项目，按 cases 顺序执行，不修改输入目录。
+- 机器身份与 BIOS 预取证据可使用环境变量 `MACHINE_SHA256`、`PREFETCH_EVIDENCE`，或把本机已核实的 `preflight.json` 放在私有输入目录。只复用机器身份及手工预取说明，每次重新采集当前状态。未提供身份摘要时使用现场机器身份，无法自动读取预取设置时需提供证据。平台版本文件默认取 `/usr/local/services/cubetoolbox/VERSION.txt`，可设置 `CUBE_VERSION_FILE`。
+- 每次运行在实验目录保存输入和准备记录的副本。解包目录按镜像复用，先查本工作区已准备的同版本数据，首次缺失会自动解包到 `runners/density-native/prep/single-cache/`。演练或正式测试期间不要删除正在使用的解包目录。更改项目、模板、环境或轮数后，直接重新执行命令。
+
 ## 从离线包开始
 
 将整个 density-bench-single 目录传到测试机的 /home 下。先验包，再编辑本机清单。在新目录中执行一次以下命令。已有 repo 时请保留原实验，使用新目录解包。
@@ -59,7 +92,7 @@ python3 -B "$runner/run.py" check preview --dry-run
 - 每满 6 轮沿用历史六种排列。余下的轮次从裸机、容器、沙箱开始轮换，配置 3 轮时每个环境在每个位置各执行一次。
 - 旧版平铺清单仍可用。省略字段时分别沿用历史值 1 和 6。要对齐历史 Java 轮数，显式写入 `"warmup": 1, "rounds": 6`。
 - `environments` 可选，默认 `["native", "container", "sandbox"]`。填写后 `check`、`trial`、`measure` 和汇总只处理所列环境，例如只跑沙箱：`"environments": ["sandbox"]`。取值必须是非空、不重复的环境列表；裸机校准仍固定执行 `native` 以生成参考基线。
-- `check` 会保存清单和轮数。只改轮数时，可沿用已准备的镜像和输入，使用新实验名从预检开始。更换项目需重新准备输入、镜像锁和工作区。
+- `check` 会保存清单和轮数。只改轮数时，可沿用已准备的镜像和输入，使用新实验名从预检开始。分阶段模式更换项目需重新准备输入、镜像锁和工作区。一键入口会自动建立独立的实验记录。
 
 用 `python3 -B "$runner/run.py" measure preview --dry-run` 查看项目顺序和轮数。
 

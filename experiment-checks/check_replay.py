@@ -12,7 +12,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 ROOT = REPO / "perf-results/native55"
 sys.path.insert(0, str(REPO / "runners/density-native/suite"))
-import validate
+try:
+    import validate
+finally:
+    sys.path.pop(0)  # Do not shadow single/calibrate.py with suite/calibrate.py.
 
 CATALOG = json.loads((REPO / "configs/single/workloads.json").read_text())
 JAVA = {spec["instance_id"]: spec for spec in CATALOG.values() if spec["language"] == "java"}
@@ -71,9 +74,11 @@ def approved_reference(batch, plan, seed):
     lock = json.loads(raw)
     name, arch = plan["case"], plan["arch"]
     entry = lock["cases"][name]
+    default_envs = ["native", "container", "sandbox"]
     if (lock["experiment"] != work.name or lock["projects"] != plan["projects"]
             or lock.get("warmup", 1) != plan.get("warmup", 1)
             or lock.get("rounds", 6) != plan.get("rounds", 6)
+            or lock.get("environments", default_envs) != plan.get("environments", default_envs)
             or lock["git_commit"] != plan["git_commit"] or lock["arch"] != arch
             or lock["preflight_sha256"] != plan["preflight_sha256"]
             or entry["images"][arch] != plan["image_ref"]

@@ -22,6 +22,8 @@ try:
     WORK=experiment.directory(ROOT,args.experiment)
 except ValueError as error:
     parser.error(str(error))
+DATA=experiment.prepared_root(WORK)
+METER=(HERE if DATA==BASE else DATA)/"meter"
 RAW=WORK/"raw"
 OUT=RAW/f"{args.mode}-{args.case}"
 os.chdir(HERE)
@@ -42,14 +44,14 @@ JDBC=(args.case=="jdbc")
 INPUTS=Path(os.environ["SINGLE_INPUTS"]).resolve(strict=True)
 manifest,counts=selection.load_config(INPUTS)
 selection.require_experiment(WORK,manifest,counts)
-selection.require_same(manifest,selection.load(BASE/"prep"))
+selection.require_same(manifest,selection.load(DATA/"prep"))
 options=manifest[args.case]
-SOURCE=BASE/"suite/traces"/(KEY+".json")
-INFO=BASE/"prep/configured"/(KEY+".json")
-REF=(BASE/"x86-b/reference"/(KEY+".json") if arch=="x86_64" else
+SOURCE=DATA/"suite/traces"/(KEY+".json")
+INFO=DATA/"prep/configured"/(KEY+".json")
+REF=(DATA/"x86-b/reference"/(KEY+".json") if arch=="x86_64" else
      ROOT/"datasets/arm-a-java-quota-20261225/raw/quota"/args.case/"reference.json")
 if not JAVA:
-    REF=(BASE/"prep/reference"/arch/(KEY+".json") if case["reference_sha256"][arch] else
+    REF=(DATA/"prep/reference"/arch/(KEY+".json") if case["reference_sha256"][arch] else
          check_replay.ROOT/"kp/reference"/(KEY+".json"))
 CPUS="0-383"
 UID=53049
@@ -178,11 +180,11 @@ if JAVA:
     env["JAVA_TOOL_OPTIONS"]=JVM_FLAGS
 elif LANGUAGE=="go":
     env.update(GOMAXPROCS="2",GOFLAGS="-p=2")
-    mod=(BASE/"bases"/KEY/PROJECT[1:]/"go.mod").read_text()
+    mod=(DATA/"bases"/KEY/PROJECT[1:]/"go.mod").read_text()
     selected=re.search(r"^toolchain (go[0-9.]+)$",mod,re.M)
     if selected:
         tool=f"/root/go/pkg/mod/golang.org/toolchain@v0.0.1-{selected[1]}.linux-{spec['arch']}"
-        if (BASE/"bases"/KEY/tool[1:]/"bin/go").is_file():
+        if (DATA/"bases"/KEY/tool[1:]/"bin/go").is_file():
             env.update(GOROOT=tool,PATH=tool+"/bin:"+env["PATH"])
             env["REPLAY_PATH"]=env["PATH"]
 else:
@@ -205,7 +207,7 @@ class Native:
         if msg.strip():(self.d/"startup.log").write_bytes(msg)
         self.locate()
     def boot(self,runner):
-        self.p=subprocess.Popen(["/bin/bash",HERE/"isolate.sh",BASE/"bases"/KEY,self.d,
+        self.p=subprocess.Popen(["/bin/bash",HERE/"isolate.sh",DATA/"bases"/KEY,self.d,
             str(UID),"--","/bin/bash","/runner/native_loop.sh"],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,bufsize=0)
     def locate(self):
         leaf=(self.d/"cpu-name").read_text().strip()
@@ -255,7 +257,7 @@ class Native:
 
 class Container(Native):
     def boot(self,runner):
-        base=BASE/"bases"/KEY
+        base=DATA/"bases"/KEY
         self.name="quota-replay-"+secrets.token_hex(10)
         self.id_file=self.d/"cid"
         self.image=spec["config_digest"]
@@ -445,7 +447,7 @@ def audit(inst,d,phase):
     for path in (PROJECT,"/root/.m2" if JAVA else "/root","/tmp"):
         check(data.get("mount_"+path)=="tmpfs","invalid workspace "+path)
     check(data["mem_limit"]=="4294967296" and data["head"]==spec["head"],"resource or HEAD mismatch")
-    check(data["clock_sha256"]==sha(HERE/"meter"),"clock drift")
+    check(data["clock_sha256"]==sha(METER),"clock drift")
     check(data['allowed']==("0-1" if inst.sid else CPUS),"CPU list")
     if not inst.sid:check(data["allowed_mems"]==MEMS,"invalid process memory mask")
     check(data["cpu_max"]=="200000 100000","CPU quota mismatch")
@@ -519,8 +521,9 @@ def start(monitor):
         experiment.require_previous(RAW,args.mode,args.case,inputs)
     locks=[(BASE/x).open('a') for x in ("series.lock","fleet.lock")]
     for f in locks:fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
-    tmpl=get(API+'/templates/'+template)
-    check(tmpl["status"]=="READY" and any(x["status"]=="READY" for x in tmpl["replicas"]),"template unavailable")
+    if "sandbox" in counts["environments"]:
+        tmpl=get(API+'/templates/'+template)
+        check(tmpl["status"]=="READY" and any(x["status"]=="READY" for x in tmpl["replicas"]),"template unavailable")
     out=OUT
     out.mkdir(mode=0o700)
     monitor.start()
@@ -538,7 +541,7 @@ def start(monitor):
         ref=check_replay.reference(KEY,out)
     else:
         shutil.copyfile(REF,out/"reference.json")
-    payload=prepare(out,trace,env)
+    payload=prepare(out,trace,env,meter=METER)
     try:
         if args.mode=="check":return preflight(out,payload)
         measure(out,payload)
@@ -722,7 +725,7 @@ def one(out,payload,baseline,envname,rep,phase):
 def measure(out,payload):
     pre=RAW/("check-"+args.case)
     baseline=json.loads((pre/"verified.json").read_text())
-    check(baseline["clock_sha256"]==sha(HERE/"meter"),"timer drift")
+    check(baseline["clock_sha256"]==sha(METER),"timer drift")
     plan=json.loads((pre/"plan.json").read_text())
     check(plan["policy"]==POLICY and plan["case"]==args.case,"wrong preflight")
     check(plan["snapshot_sha256"]==sha(SNAPSHOT),"snapshot script changed")

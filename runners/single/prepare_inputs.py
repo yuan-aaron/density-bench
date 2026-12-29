@@ -35,7 +35,7 @@ def convert(raw, spec, ref):
     return data
 
 
-def build(inputs, arch, manifest):
+def build(inputs, arch, manifest, *, base=BASE, environments=None):
     cases, files, catalog = {}, {}, {}
     for name, options in manifest.items():
         spec = selection.CATALOG[name]
@@ -48,11 +48,11 @@ def build(inputs, arch, manifest):
             if spec["language"] != "java":
                 relative = Path("reference") / arch / f"{key}.json"
                 reference = (inputs / relative).read_bytes()
-                files[BASE / "prep" / relative] = reference
+                files[base / "prep" / relative] = reference
             elif arch == "x86_64":
                 relative = Path("x86-b/reference") / f"{key}.json"
                 reference = (inputs / relative).read_bytes()
-                files[BASE / relative] = reference
+                files[base / relative] = reference
             else:
                 directory = ROOT / "datasets/arm-a-java-quota-20261225/raw/quota"
                 reference = (directory / name / "reference.json").read_bytes()
@@ -67,7 +67,7 @@ def build(inputs, arch, manifest):
         if (ref["instance_id"], ref["steps"]) != (key, spec["steps"]):
             raise ValueError(f"{key}: wrong workload or step count")
         raw = (inputs / f"{key}.replay.json").read_bytes()
-        files[BASE / "suite/traces" / f"{key}.json"] = convert(raw, spec, ref)
+        files[base / "suite/traces" / f"{key}.json"] = convert(raw, spec, ref)
         if not image:  # Trace-only verification before local images are available.
             continue
         cases[name] = dict(spec, images={arch: image})
@@ -75,19 +75,23 @@ def build(inputs, arch, manifest):
                             workdir=spec["workdir"], arch=ARCH[arch], commit=spec["source_commit"],
                             image=image, digest=image.split("@")[1], **extra)
     if len(cases) == len(manifest):
-        files[BASE / "prep/catalog.json"] = (json.dumps(catalog, indent=2, sort_keys=True) + "\n").encode()
-        files[BASE / "prep/cases.json"] = (json.dumps(manifest, indent=2) + "\n").encode()
+        files[base / "prep/catalog.json"] = (json.dumps(catalog, indent=2, sort_keys=True) + "\n").encode()
+        prepared = manifest
+        if environments and "sandbox" not in environments:
+            prepared = dict(environments=environments, cases=manifest)
+        files[base / "prep/cases.json"] = (json.dumps(prepared, indent=2) + "\n").encode()
     return cases, files
 
 
-def stage(inputs, arch, cases, files, templates):
+def stage(inputs, arch, cases, files, templates, *, sandbox=True):
     rows = ["case,image,template_id"]
     for case, spec in cases.items():
         template = templates[case]
-        if not re.fullmatch(r"tpl-[A-Za-z0-9_-]+", template or ""):
+        if (sandbox or template) and not re.fullmatch(r"tpl-[A-Za-z0-9_-]+", template or ""):
             raise ValueError(f"provide a valid template for {case}")
         rows.append(",".join([spec["image_case"], spec["images"][arch].split("@")[1], template]))
-    if len(set(templates.values())) != len(templates):
+    supplied = [t for t in templates.values() if t]
+    if len(set(supplied)) != len(supplied):
         raise ValueError("workloads require distinct templates")
     files[inputs / "images.csv"] = ("\n".join(rows) + "\n").encode()
     # Check all destinations before writing. Never replace an existing calibration.
@@ -116,13 +120,14 @@ def main():
             raise ValueError("keep the private input directory outside the checkout")
         if args.arch not in ARCH or (args.extract and args.arch != os.uname().machine):
             raise ValueError("unsupported architecture or cross-architecture extraction")
-        manifest = selection.load(inputs, ready=not args.verify_only, arch=args.arch)
-        cases, files = build(inputs, args.arch, manifest)
+        manifest, counts = selection.load_config(inputs, ready=not args.verify_only, arch=args.arch)
+        cases, files = build(inputs, args.arch, manifest, environments=counts["environments"])
         for name in manifest:
             image = cases[name]["images"][args.arch] if name in cases else "trace only"
             print(name, image, flush=True)
         if not args.verify_only:
-            stage(inputs, args.arch, cases, files, {k: v["template"] for k, v in manifest.items()})
+            stage(inputs, args.arch, cases, files, {k: v["template"] for k, v in manifest.items()},
+                  sandbox="sandbox" in counts["environments"])
         if args.extract:
             ids = [case["instance_id"] for case in cases.values()]
             subprocess.run([sys.executable, "-B", "suite/prepare.py", "extract", "--root", str(BASE), *ids],

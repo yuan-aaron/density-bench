@@ -1,0 +1,9 @@
+#!/bin/sh
+# Run from any directory in the offline bundle, without activating the venv.
+set -eu
+repo=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+python=${SINGLE_PYTHON:-"$repo/../venv/bin/python3"}
+if [ -z "${SINGLE_PYTHON:-}" ] && [ ! -x "$python" ]; then
+    python=python3
+fi
+exec "$python" -B "$repo/runners/single/run.py" all "$@"

@@ -105,10 +105,12 @@ def candidate(work, commit):
     return dict(shared, experiment=work.name, cases=cases)
 
 
-def approve(work, commit):
+def approve(work, commit, *, automatic=False):
     reviewed = json.loads((work / "candidate.json").read_text(), object_pairs_hook=selection.unique)
     if reviewed != candidate(work, commit):
         raise ValueError("calibration changed since review")
+    if automatic:
+        reviewed["approval_mode"] = "automatic"
     write_new(work / "approved.json", reviewed)
 
 

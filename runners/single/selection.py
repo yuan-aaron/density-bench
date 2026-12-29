@@ -21,7 +21,7 @@ def load(directory, *, ready=True, arch=None):
     return load_config(directory, ready=ready, arch=arch)[0]
 
 
-def load_config(directory, *, ready=True, arch=None):
+def load_config(directory, *, ready=True, arch=None, image_pool=False):
     data = json.loads((directory / "cases.json").read_text(), object_pairs_hook=unique)
     if not isinstance(data, dict):
         raise ValueError("cases.json must be an object")
@@ -42,7 +42,7 @@ def load_config(directory, *, ready=True, arch=None):
     arch = arch or os.uname().machine
     locks = directory / f"images.{arch}.json"
     images = json.loads(locks.read_text(), object_pairs_hook=unique) if locks.exists() else {}
-    if locks.exists() and (not isinstance(images, dict) or list(images) != list(manifest)):
+    if not isinstance(images, dict) or (locks.exists() and not image_pool and list(images) != list(manifest)):
         raise ValueError("image lock and selected projects disagree")
     templates = set()
     for name, options in manifest.items():
@@ -66,6 +66,9 @@ def load_config(directory, *, ready=True, arch=None):
             image = options.get("image")
             if not isinstance(image, str) or not re.fullmatch(r"[a-z0-9][a-z0-9._:/-]*@sha256:[0-9a-f]{64}", image):
                 raise ValueError(f"{name}: expected an immutable image reference, run calibrate.py images")
+        if "sandbox" not in counts["environments"] and options.get("template", "") == "":
+            options["template"] = ""
+            continue
         if ready or "template" in options:
             template = options.get("template")
             if not isinstance(template, str) or not re.fullmatch(r"tpl-[A-Za-z0-9_-]+", template):
