@@ -1,12 +1,13 @@
 # 单实例回放
 
-全部项目的轨迹、分组和验收标准统一维护在 [workloads.json](../../configs/single/workloads.json)。选择本次测试项目时，只编辑仓库外的 `$SINGLE_INPUTS/cases.json`。文件中有几个项目，就按书写顺序串行执行几个。命令行无需指定语言或项目。默认选择两项 Java 和四项较短的 Go、TS 轨迹，以下项目可任意组合，每个项目都有固定的轨迹、镜像要求和验收规则。
+全部项目的轨迹、分组和验收标准统一维护在 [workloads.json](../../configs/single/workloads.json)。选择本次测试项目时，只编辑仓库外的 `$SINGLE_INPUTS/cases.json`。按 `cases` 内的项目顺序串行执行。命令行无需指定语言或项目。默认选择两项 Java 和四项较短的 Go、TS 轨迹，以下项目可任意组合，每个项目都有固定的轨迹、镜像要求和验收规则。
 
 | 项目名 | 负载 | 准备说明 |
 | --- | --- | --- |
 | datree | Go · datreeio/datree #401 | [离线准备](go-ts.md) |
 | konstraint | Go · plexsystems/konstraint #275 | [离线准备](go-ts.md) |
 | urql | TypeScript · FormidableLabs/urql #410 | [离线准备](go-ts.md) |
+| vuex-smart-module | TypeScript · ktsn/vuex-smart-module #243 | [离线准备](go-ts.md) |
 | happy-dom | TypeScript · capricorn86/happy-dom #824 | [离线准备](go-ts.md) |
 | httpexpect | Go | [工具链和模块缓存](go-ts.md) |
 | sucrase | TypeScript | [Node 与 Yarn 离线依赖](go-ts.md) |
@@ -33,22 +34,31 @@ python3 -B "$runner/run.py" check preview --dry-run
 
 核对离线包中的轨迹是否覆盖[默认清单](../../configs/single/cases.json)。旧包需要按[项目指南](go-ts.md)补齐新轨迹。只测一个项目时删去其他键。加入 Java 时，先在同一输入目录补齐对应原件和适用的 x86 参考。只做轨迹校验和预览时，template 可以留空。
 
+以下示例只选择 Go 和 TS。完整的默认清单还包含 jdbc、refine。
+
 ```json
 {
-  "datree": {
-    "template": ""
-  },
-  "konstraint": {
-    "template": ""
-  },
-  "urql": {
-    "template": ""
-  },
-  "happy-dom": {
-    "template": ""
+  "warmup": 1,
+  "rounds": 3,
+  "cases": {
+    "datree": {"template": ""},
+    "konstraint": {"template": ""},
+    "urql": {"template": ""},
+    "vuex-smart-module": {"template": ""}
   }
 }
 ```
+
+### 设置测量轮数
+
+- `warmup` 为每个项目在每个环境的预热次数，允许 0 或更大的整数。预热记录也会校验，但不参与统计。
+- `rounds` 为每个环境的正式测量次数，至少为 1 的整数。只有一次测量时，样本标准差留空。
+- 轮数只控制 `measure`。裸机校准仍为一次，`trial` 仍在每个环境各执行一次。六个默认项目按 1+3 执行时，测量阶段共预热 18 次、正式回放 54 次。
+- 每满 6 轮沿用历史六种排列。余下的轮次从裸机、容器、沙箱开始轮换，配置 3 轮时每个环境在每个位置各执行一次。
+- 旧版平铺清单仍可用。省略字段时分别沿用历史值 1 和 6。要对齐历史 Java 轮数，显式写入 `"warmup": 1, "rounds": 6`。
+- `check` 会保存清单和轮数。只改轮数时，可沿用已准备的镜像和输入，使用新实验名从预检开始。更换项目需重新准备输入、镜像锁和工作区。
+
+用 `python3 -B "$runner/run.py" measure preview --dry-run` 查看项目顺序和轮数。
 
 ## 准备测试机
 
@@ -109,7 +119,7 @@ python3 -B "$runner/run.py" measure "$experiment"
 python3 -B "$runner/analyze.py" "$experiment"
 ```
 
-汇总自动读取实验目录内保存的 cases.json。单机结果为 results/summary.csv 和 comparison.csv，按项目、环境及指标分行。两台机器的项目及顺序应相同，镜像和模板分别配置。将两个完整实验目录放在同一提交的 perf-results 下，执行以下命令，结果在首个实验的 results/pair-summary.csv 和 pair-comparison.csv。
+汇总自动读取实验目录内保存的 cases.json。单机结果为 results/summary.csv 和 comparison.csv，按项目、环境及指标分行。两台机器的项目、顺序、预热次数和正式轮数应相同，镜像和模板分别配置。将两个完整实验目录放在同一提交的 perf-results 下，执行以下命令，结果在首个实验的 results/pair-summary.csv 和 pair-comparison.csv。
 
 ```bash
 python3 -B runners/single/analyze.py "$arm_experiment" --compare "$x86_experiment"

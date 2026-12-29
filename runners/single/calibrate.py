@@ -69,8 +69,8 @@ def sha(path):
 def candidate(work, commit):
     """Revalidate the entire calibration, including stage gates and raw evidence."""
     raw = work / "raw"
-    manifest = selection.load(work)
-    shared = dict(projects=list(manifest), git_commit=commit, preflight_sha256=sha(work / "preflight.json"))
+    manifest, counts = selection.load_config(work)
+    shared = dict(**counts, projects=list(manifest), git_commit=commit, preflight_sha256=sha(work / "preflight.json"))
     cases = {}
     for name, options in manifest.items():
         spec = selection.CATALOG[name]

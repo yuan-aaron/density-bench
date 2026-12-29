@@ -14,9 +14,29 @@ from env_snapshot import VOLATILE
 SHARED = ("projects", "git_commit", "preflight_sha256", "arch", "platform", "qemu", "snapshot_sha256")
 
 ENVIRONMENTS = ("native", "container", "sandbox")
-# Warmup, then each permutation of the three environments once.
+# Keep the historical order for each full block of six measured rounds.
 n, c, s = ENVIRONMENTS
-ORDERS = (ENVIRONMENTS, ENVIRONMENTS, (s, c, n), (c, n, s), (c, s, n), (n, s, c), (s, n, c))
+ORDERS = (ENVIRONMENTS, (s, c, n), (c, n, s), (c, s, n), (n, s, c), (s, n, c))
+# A partial block starts with three rotations so each environment occupies every position.
+ROTATIONS = (ENVIRONMENTS, (c, s, n), (s, n, c), (s, c, n), (c, n, s), (n, s, c))
+LEGACY_COUNTS = {"warmup": 1, "rounds": 6}
+
+
+def schedule(mode, warmup, rounds):
+    """Yield the directory index, phase and environment order for one project."""
+    if mode == "calibrate":
+        yield 0, mode, ("native",)
+    elif mode == "trial":
+        yield 0, mode, ENVIRONMENTS
+    elif mode == "measure":
+        for rep in range(warmup):
+            yield rep, "warmup", ENVIRONMENTS
+        complete = rounds - rounds % len(ORDERS)
+        for i in range(rounds):
+            block = ORDERS if i < complete else ROTATIONS
+            yield warmup + i, "measure", block[i % len(block)]
+    else:
+        raise ValueError(f"unknown replay mode: {mode}")
 
 
 def directory(root, name):
@@ -54,8 +74,10 @@ def require_stage(raw, stage, case, inputs):
     passed = verified.get("clock_sha256") if stage == "check" else verified.get("valid") is True
     if not passed or plan["experiment"] != raw.parent.name or plan["mode"] != stage or plan["case"] != case:
         raise ValueError(f"incomplete or mismatched {stage} for {case}")
+    # Older plans did not store the fixed 1+6 schedule.
+    recorded = LEGACY_COUNTS | plan
     for key, value in inputs.items():
-        if plan[key] != value:
+        if key not in recorded or recorded[key] != value:
             raise ValueError(f"{key} changed since {stage} for {case}")
     expected = json.loads((raw.parent / "preflight.json").read_text())
     for name in ("before.json", "after.json"):
@@ -66,6 +88,7 @@ def require_stage(raw, stage, case, inputs):
 def require_previous(raw, mode, case, inputs):
     """All selected workloads must pass each earlier stage on the same host and revision."""
     shared = {key: inputs[key] for key in SHARED}
+    shared.update({key: inputs[key] for key in LEGACY_COUNTS if key in inputs})
     if case not in inputs["projects"]:
         raise ValueError("project missing from experiment")
     for name in inputs["projects"]:

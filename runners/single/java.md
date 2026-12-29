@@ -121,7 +121,7 @@ python3 -B runners/single/calibrate.py approve "$experiment"
 python3 -B runners/single/run.py trial "$experiment"
 ```
 
-**4. 正式测量。** 两项试跑都通过并完成复核后执行。每个项目各环境预热 1 次，再按三种环境的 6 种顺序各执行 1 轮。
+**4. 正式测量。** 两项试跑都通过并完成复核后执行。按[轮数配置](README.md#设置测量轮数)执行。仓库示例预热 1 次、正式测量 3 轮。复现历史基准时设为 1 次预热、6 轮正式测量。
 
 ```sh
 python3 -B runners/single/run.py measure "$experiment"
@@ -139,4 +139,4 @@ python3 -B runners/single/run.py measure "$experiment"
 python3 -B runners/single/analyze.py "$experiment"
 ```
 
-脚本重查工作量，用逐步记录核对每次命令累计秒数，再按已核实的记录值统计。序号 0 为预热，1 至 6 进入统计。`$work/results/summary.csv` 按项目和环境给出样本数、中位数及样本标准差。比较前仍需审阅实验卡、环境证据和异常记录。
+脚本重查工作量，用逐步记录核对每次命令累计秒数，再按已核实的记录值统计。序号从 0 开始，前 warmup 个样本只校验，后续 rounds 个样本进入统计。`$work/results/summary.csv` 按项目和环境给出样本数、中位数及样本标准差。比较前仍需审阅实验卡、环境证据和异常记录。

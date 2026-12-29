@@ -36,8 +36,10 @@ class SelectionTests(unittest.TestCase):
 
     def test_default_six_projects_allow_blanks_only_in_preview(self):
         defaults = experiment.ROOT / "configs/single"
-        self.assertEqual(selection.load(defaults, ready=False),
-                         {"datree": {}, "konstraint": {}, "urql": {}, "happy-dom": {},
+        manifest, counts = selection.load_config(defaults, ready=False)
+        self.assertEqual(counts, {"warmup": 1, "rounds": 3})
+        self.assertEqual(manifest,
+                         {"datree": {}, "konstraint": {}, "urql": {}, "vuex-smart-module": {},
                           "jdbc": {}, "refine": {}})
         with self.assertRaisesRegex(ValueError, "immutable"):
             selection.load(defaults)
@@ -96,3 +98,23 @@ class SelectionTests(unittest.TestCase):
             catalog = json.loads(files[prepare_inputs.BASE / "prep/catalog.json"])
             self.assertEqual(set(catalog), set(ids))
             self.assertEqual([catalog[k]["language"] for k in ids], ["ts", "java", "go"])
+
+    def test_rounds_are_saved_per_experiment_not_per_image(self):
+        path = self.inputs / "cases.json"
+        self.assertEqual(selection.load_config(self.inputs)[1], {"warmup": 1, "rounds": 6})
+        config = dict(warmup=0, rounds=1, cases=self.manifest)
+        path.write_text(json.dumps(config))
+        with patch.object(experiment, "ROOT", self.root), patch.object(subprocess, "run") as call:
+            run.run("check", self.work, self.inputs)
+            self.assertEqual(json.loads((self.work / "cases.json").read_text()), config)
+            path.write_text(json.dumps(dict(config, rounds=3)))
+            with self.assertRaisesRegex(ValueError, "rounds changed"):
+                run.run("calibrate", self.work, self.inputs)
+            self.assertEqual(call.call_count, len(self.manifest))
+
+    def test_invalid_counts_and_mixed_schemas(self):
+        for fields in (dict(warmup=-1), dict(warmup=True), dict(rounds=0), dict(rounds=2.5),
+                       dict(rounds="3"), dict(rounds=None), dict(jdbc={}), dict(cases={})):
+            (self.inputs / "cases.json").write_text(json.dumps({"cases": self.manifest, **fields}))
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                selection.load_config(self.inputs)

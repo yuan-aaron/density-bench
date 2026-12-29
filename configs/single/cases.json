@@ -1,20 +1,24 @@
 {
-  "datree": {
-    "template": ""
-  },
-  "konstraint": {
-    "template": ""
-  },
-  "urql": {
-    "template": ""
-  },
-  "happy-dom": {
-    "template": ""
-  },
-  "jdbc": {
-    "template": ""
-  },
-  "refine": {
-    "template": ""
+  "warmup": 1,
+  "rounds": 3,
+  "cases": {
+    "datree": {
+      "template": ""
+    },
+    "konstraint": {
+      "template": ""
+    },
+    "urql": {
+      "template": ""
+    },
+    "vuex-smart-module": {
+      "template": ""
+    },
+    "jdbc": {
+      "template": ""
+    },
+    "refine": {
+      "template": ""
+    }
   }
 }

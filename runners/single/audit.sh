@@ -17,7 +17,7 @@ else
 fi
 home=/root/.m2
 case "$project" in
-    /datree|/konstraint|/urql|/happy-dom|/httpexpect|/kong|/sucrase|/ts-to-zod) home=/root ;;
+    /datree|/konstraint|/urql|/vuex-smart-module|/happy-dom|/httpexpect|/kong|/sucrase|/ts-to-zod) home=/root ;;
 esac
 for d in "$project" /tmp "$home"; do
     test "$(stat -f -c %T "$d")" = tmpfs
@@ -76,9 +76,13 @@ if [[ $k == before ]];then
             node -e 'const os=require("os"); if(os.cpus().length!==2) process.exit(1); console.log(os.availableParallelism())'
             package=.
             build_script=build
+            test_script=test
             deps=()
             if [[ -d node_modules ]]; then deps+=(node_modules); fi
-            if [[ $project == /happy-dom ]]; then
+            if [[ $project == /vuex-smart-module ]]; then
+                test_script=test:unit
+                test -x node_modules/.bin/jest
+            elif [[ $project == /happy-dom ]]; then
                 package=packages/happy-dom
                 build_script=compile
                 if [[ -d $package/node_modules ]]; then deps+=("$package/node_modules"); fi
@@ -96,7 +100,7 @@ if [[ $k == before ]];then
                 if [[ $project == /ts-to-zod ]]; then
                     test -x node_modules/.bin/ts-node
                 else
-                    node -e 'const s=require(process.argv[1]).scripts; if (!s.test || !s[process.argv[2]]) process.exit(1)' "./$package/package.json" "$build_script"
+                    node -e 'const s=require(process.argv[1]).scripts; if (!s[process.argv[3]] || !s[process.argv[2]]) process.exit(1)' "./$package/package.json" "$build_script" "$test_script"
                 fi
                 printf 'runtime=%s npm=%s\n' "$(node -v)" "$(npm -v)"
             fi

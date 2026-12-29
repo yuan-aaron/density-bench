@@ -147,17 +147,24 @@ class SingleTests(unittest.TestCase):
             self.assertIn("__REPLAY_PIPE__0 1 0", result.stderr)
 
     def test_full_summary_excludes_warmup_and_rechecks_totals(self):
+        for counts in ({}, {"warmup": 0, "rounds": 1}, {"warmup": 1, "rounds": 3}, {"warmup": 2, "rounds": 3}):
+            with self.subTest(counts=counts):
+                self.check_summary(counts)
+
+    def check_summary(self, counts):
+        warmup, rounds = counts.get("warmup", 1), counts.get("rounds", 6)
         # Simulate the two stage gates separately from per-run validation.
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             write(work / "preflight.json", {})
             write(work / "approved.json", {})
             image = "demo@sha256:" + "a"*64
-            write(work / "cases.json", {k: dict(image=image, template="tpl-"+k) for k in GO_TS_CASES})
+            cases = {k: dict(image=image, template="tpl-"+k) for k in GO_TS_CASES}
+            write(work / "cases.json", dict(**counts, cases=cases) if counts else cases)
             for name, spec in GO_TS_CASES.items():
                 batch = work / "raw" / ("measure-" + name)
                 batch.mkdir(parents=True)
-                plan = dict(experiment=work.name, mode="measure", case=name, workload=spec,
+                plan = dict(**counts, experiment=work.name, mode="measure", case=name, workload=spec,
                             git_commit="test", preflight_sha256=digest(b"{}"), arch="aarch64",
                             platform="test", qemu=None, snapshot_sha256="test", image_ref=image, projects=list(GO_TS_CASES),
                             seed_sha256="", baseline_sha256=digest(b"{}"), configured_sha256="", template="tpl-"+name, image_sha256="", reference_sha256="",
@@ -167,23 +174,25 @@ class SingleTests(unittest.TestCase):
                 for file in ("before.json", "after.json"):
                     write(batch / file, {})
                 for env in experiment.ENVIRONMENTS:
-                    for rep in range(7):
+                    for rep in range(warmup + rounds):
+                        seconds = 100 if rep < warmup else rep - warmup + 1
                         folder = batch / f"{env}-{rep}"
                         folder.mkdir()
-                        steps = [dict(step=i+1, seconds=rep or 100) for i in range(spec["steps"])]
+                        steps = [dict(step=i+1, seconds=seconds) for i in range(spec["steps"])]
                         (folder / "steps.jsonl").write_text("".join(json.dumps(s)+"\n" for s in steps))
                         record = dict(plan_sha256=digest((batch / "plan.json").read_bytes()),
-                                      phase="measure" if rep else "warmup", instance_id=spec["instance_id"],
-                                      environment=env, rep=rep, command_s=spec["steps"] * (rep or 100),
+                                      phase="warmup" if rep < warmup else "measure", instance_id=spec["instance_id"],
+                                      environment=env, rep=rep, command_s=spec["steps"] * seconds,
                                       external_s=4, setup_s=3, postcheck_s=1, cleanup_s=1, lifecycle_s=9,
                                       **experiment.breakdown(spec, steps))
                         write(folder / "result.json", record)
             with patch.object(experiment, "require_previous"), patch.object(checks, "check", return_value=[]):
                 rows = analyze.summarize(work, "test")
-                self.assertEqual({r["n"] for r in rows}, {6})
+                self.assertEqual({r["n"] for r in rows}, {rounds})
+                self.assertEqual({r["sd_s"] is None for r in rows}, {rounds == 1})
                 self.assertEqual({r["median_s"] for r in rows if r["metric"] == "command_s"},
-                                 {3.5 * spec["steps"] for spec in GO_TS_CASES.values()})
-                sample = work / "raw/measure-zod/native-1/result.json"
+                                 {(rounds + 1) / 2 * spec["steps"] for spec in GO_TS_CASES.values()})
+                sample = work / f"raw/measure-zod/native-{warmup}/result.json"
                 write(sample, dict(json.loads(sample.read_text()), tsc_s=0))
                 with self.assertRaisesRegex(ValueError, "inconsistent tsc"):
                     analyze.summarize(work, "test")

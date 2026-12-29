@@ -16,7 +16,8 @@ def summarize(work, commit):
     inputs = {"git_commit": commit,
               "preflight_sha256": hashlib.sha256((work / "preflight.json").read_bytes()).hexdigest()}
     rows = []
-    manifest = selection.load(work)
+    manifest, counts = selection.load_config(work)
+    inputs.update(counts)
     inputs["projects"] = list(manifest)
     inputs["baseline_sha256"] = hashlib.sha256((work / "approved.json").read_bytes()).hexdigest()
     for case, options in manifest.items():
@@ -34,9 +35,8 @@ def summarize(work, commit):
         experiment.require_previous(raw, "measure", case, inputs | {k: plan[k] for k in locked})
         for env in experiment.ENVIRONMENTS:
             samples = {}
-            for rep in range(len(experiment.ORDERS)):
+            for rep, phase, _ in experiment.schedule("measure", **counts):
                 path = batch / f"{env}-{rep}"
-                phase = "measure" if rep else "warmup"
                 record = experiment.verify_run(path, phase, spec, env, rep)
                 steps = [json.loads(line) for line in (path / "steps.jsonl").read_text().splitlines()]
                 seconds = sum(row["seconds"] for row in steps)
@@ -51,12 +51,12 @@ def summarize(work, commit):
                     if not math.isfinite(record[key]) or record[key] < 0:
                         raise ValueError(f"{path}: invalid {key}")
                     metrics[key] = record[key]
-                if rep:
+                if phase == "measure":
                     for key, value in metrics.items():
                         samples.setdefault(key, []).append(value)
             for metric, values in samples.items():
                 row = dict(case=case, environment=env, n=len(values),
-                           median_s=statistics.median(values), sd_s=statistics.stdev(values))
+                           median_s=statistics.median(values), sd_s=statistics.stdev(values) if len(values) > 1 else None)
                 row.update(arch=plan["arch"], language=spec.get("language", "java"), metric=metric)
                 rows.append(row)
     return rows
@@ -107,7 +107,11 @@ def main():
     results = work / "results"
     if args.compare:
         other = experiment.directory(ROOT, args.compare)
-        if list(selection.load(work)) != list(selection.load(other)):
+        first, counts = selection.load_config(work)
+        second, other_counts = selection.load_config(other)
+        if counts != other_counts:
+            parser.error("both experiments must use the same warmup and rounds")
+        if list(first) != list(second):
             parser.error("both experiments must use the same projects in the same order")
         rows.extend(summarize(other, commit))
     comparison = list(compare(rows))

@@ -3,7 +3,7 @@ import json
 import os
 import re
 
-from experiment import check_replay
+from experiment import LEGACY_COUNTS, check_replay
 
 CATALOG = check_replay.CATALOG
 
@@ -18,7 +18,21 @@ def unique(pairs):
 
 
 def load(directory, *, ready=True, arch=None):
-    manifest = json.loads((directory / "cases.json").read_text(), object_pairs_hook=unique)
+    return load_config(directory, ready=ready, arch=arch)[0]
+
+
+def load_config(directory, *, ready=True, arch=None):
+    data = json.loads((directory / "cases.json").read_text(), object_pairs_hook=unique)
+    if not isinstance(data, dict):
+        raise ValueError("cases.json must be an object")
+    counts = {key: data.pop(key, default) for key, default in LEGACY_COUNTS.items()}
+    for key, minimum in (("warmup", 0), ("rounds", 1)):
+        if type(counts[key]) is not int or counts[key] < minimum:
+            raise ValueError(f"{key} must be an integer >= {minimum}")
+    # Accept the original flat project map as well as the nested format.
+    if "cases" in data and len(data) != 1:
+        raise ValueError("put all projects inside cases")
+    manifest = data.get("cases", data)
     if not isinstance(manifest, dict) or not manifest:
         raise ValueError("cases.json must contain at least one project")
     arch = arch or os.uname().machine
@@ -55,9 +69,16 @@ def load(directory, *, ready=True, arch=None):
             if template in templates:
                 raise ValueError("each project needs a distinct template")
             templates.add(template)
-    return manifest
+    return manifest, counts
 
 
 def require_same(left, right):
     if list(left.items()) != list(right.items()):
         raise ValueError("cases.json changed since preparation, use a new experiment and checkout")
+
+
+def require_experiment(directory, manifest, counts):
+    saved, previous = load_config(directory)
+    require_same(manifest, saved)
+    if previous != counts:
+        raise ValueError("warmup or rounds changed since check, use a new experiment")

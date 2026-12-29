@@ -94,6 +94,10 @@ class CalibrationTests(unittest.TestCase):
         ref = check_replay.reference(key, self.trial)
         self.assertEqual(ref["artifacts"]["classes"], 722)
         self.assertGreater(self.candidate["cases"]["refine"]["observed_seconds"]["41"], 2.5)
+        write(path, dict(plan, rounds=3))
+        with self.assertRaisesRegex(ValueError, "calibration inputs changed"):
+            check_replay.reference(key, self.trial)
+        write(path, plan)
         (self.native / "result.json").write_text("{}")
         with self.assertRaisesRegex(ValueError, "native reference changed"):
             check_replay.reference(key, self.trial)

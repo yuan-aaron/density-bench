@@ -31,7 +31,6 @@ from cubesandbox import Sandbox,Config
 import observer,localbox
 POLICY="quota"
 MEMS=observer.MEMS
-ARMS=experiment.ENVIRONMENTS
 case=cases[args.case]
 KEY,ALIAS,PROJECT=case["instance_id"],case["image_case"],case["workdir"]
 STEPS,JARS,TRACE_SHA=case["steps"],case["artifacts"].get("input_jars"),case["trace_sha256"]
@@ -41,8 +40,8 @@ CRITICAL=sorted(check_replay.LIMITS[KEY])
 MAVEN=case["groups"].get("maven",[])
 JDBC=(args.case=="jdbc")
 INPUTS=Path(os.environ["SINGLE_INPUTS"]).resolve(strict=True)
-manifest=selection.load(WORK)
-selection.require_same(manifest,selection.load(INPUTS))
+manifest,counts=selection.load_config(INPUTS)
+selection.require_experiment(WORK,manifest,counts)
 selection.require_same(manifest,selection.load(BASE/"prep"))
 options=manifest[args.case]
 SOURCE=BASE/"suite/traces"/(KEY+".json")
@@ -508,7 +507,7 @@ def preflight(out,payload):
 def start(monitor):
     global ref
     version=Path(os.environ["CUBE_VERSION_FILE"]).resolve(strict=True)
-    inputs=dict(git_commit=experiment.revision(ROOT),workload=case,arch=arch,projects=list(manifest),
+    inputs=dict(**counts,git_commit=experiment.revision(ROOT),workload=case,arch=arch,projects=list(manifest),
                 platform=version.read_text().splitlines()[0],qemu=args.qemu,
                 preflight_sha256=sha(WORK/"preflight.json"),configured_sha256=sha(INFO),
                 snapshot_sha256=sha(SNAPSHOT),template=template,image_sha256=spec["digest"],
@@ -596,8 +595,7 @@ def guard_loop(inst,stop,event,host):
     except Exception as e:
         event.append("monitor "+str(e)[:170])
 
-def one(out,payload,baseline,envname,rep):
-    phase=args.mode if args.mode!="measure" else ("measure" if rep else "warmup")
+def one(out,payload,baseline,envname,rep,phase):
     d=out/(envname+"-"+str(rep));d.mkdir()
     quiet=check_quiet()
     save(d/"quiet.json",quiet)
@@ -628,7 +626,7 @@ def one(out,payload,baseline,envname,rep):
         for i in range(1,STEPS+1):
             if record["errors"]:break
             t=timer()
-            inst.warm_maven=JAVA and rep==0 and i==MAVEN[0]
+            inst.warm_maven=JAVA and phase!="measure" and i==MAVEN[0]
             raw=inst.call(i)
             inst.warm_maven=False
             end=timer()
@@ -730,10 +728,9 @@ def measure(out,payload):
     check(plan["policy"]==POLICY and plan["case"]==args.case,"wrong preflight")
     check(plan["snapshot_sha256"]==sha(SNAPSHOT),"snapshot script changed")
     check(all(sha(HERE/f)==value for f,value in plan["files"].items()),"preflight code changed")
-    orders={"calibrate":[("native",)],"trial":[ARMS],"measure":experiment.ORDERS}[args.mode]
-    for rep,order in enumerate(orders):
+    for rep,phase,order in experiment.schedule(args.mode, **counts):
         for name in order:
-            r=one(out,payload,baseline,name,rep)
+            r=one(out,payload,baseline,name,rep,phase)
             check(r["valid"],"invalid replay")
             errors=check_replay.check(out/f"{name}-{rep}")
             check(not errors,"workload check: "+str(errors))

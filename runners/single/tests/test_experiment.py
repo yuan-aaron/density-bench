@@ -87,3 +87,15 @@ class ExperimentTests(unittest.TestCase):
         config.write_text('{"changed": true}')
         with self.assertRaises(ValueError):
             experiment.revision(self.root)
+
+    def test_measure_rotates_positions_and_keeps_legacy_order(self):
+        schedule = list(experiment.schedule("measure", 1, 3))
+        self.assertEqual([phase for _, phase, _ in schedule], ["warmup"] + ["measure"] * 3)
+        for column in zip(*(order for _, _, order in schedule[1:])):
+            self.assertCountEqual(column, experiment.ENVIRONMENTS)
+        orders = [order for _, _, order in experiment.schedule("measure", 0, 9)]
+        self.assertEqual(len(set(orders[:6])), 6)
+        self.assertEqual(orders[:6], list(experiment.ORDERS))
+        self.assertEqual(orders[6:], [order for _, _, order in schedule[1:]])
+        self.assertEqual(list(experiment.schedule("trial", 2, 3)), [(0, "trial", experiment.ENVIRONMENTS)])
+        self.assertEqual(list(experiment.schedule("calibrate", 2, 3)), [(0, "calibrate", ("native",))])

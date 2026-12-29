@@ -11,8 +11,10 @@ import selection
 
 
 def run(mode, work, inputs, qemu=None, dry_run=False):
-    manifest = selection.load(inputs, ready=not dry_run)
+    manifest, counts = selection.load_config(inputs, ready=not dry_run)
     print(mode, " -> ".join(manifest), flush=True)
+    if mode == "measure":
+        print(f"per environment: warmup={counts['warmup']} rounds={counts['rounds']}", flush=True)
     if dry_run:
         return
     prepared = experiment.ROOT / "runners/density-native/prep"
@@ -23,8 +25,8 @@ def run(mode, work, inputs, qemu=None, dry_run=False):
         raise ValueError("missing approved.json, run calibrate.py run and review before approval")
     if mode == "check" and not (work / "cases.json").exists():
         with (work / "cases.json").open("x") as stream:
-            json.dump(manifest, stream, indent=2)
-    selection.require_same(manifest, selection.load(work))
+            json.dump(dict(**counts, cases=manifest), stream, indent=2)
+    selection.require_experiment(work, manifest, counts)
     raw = work / "raw"
     if any((raw / f"{mode}-{name}").exists() for name in manifest):
         raise ValueError(f"{mode} already started, use a new experiment")

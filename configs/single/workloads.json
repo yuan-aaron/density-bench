@@ -519,5 +519,71 @@
       "32": 0,
       "45": 0
     }
+  },
+  "vuex-smart-module": {
+    "instance_id": "ktsn__vuex-smart-module-243",
+    "language": "ts",
+    "source_commit": "4edbc13",
+    "image_case": "vuex-smart-module",
+    "workdir": "/vuex-smart-module",
+    "steps": 77,
+    "trace_sha256": "1ca08cf35de6ccc18681e1b478739170f43f8e731b20d6deffb66aa317f7ad2c",
+    "groups": {
+      "ts_node": [
+        12
+      ],
+      "npm_build": [
+        13,
+        29
+      ],
+      "npm_test": [
+        14,
+        15,
+        31,
+        66,
+        71
+      ],
+      "jest": [
+        17,
+        30,
+        33,
+        35,
+        37,
+        41,
+        44,
+        45,
+        47,
+        50,
+        59,
+        60,
+        62,
+        64,
+        68,
+        69,
+        73
+      ]
+    },
+    "images": {
+      "aarch64": "",
+      "x86_64": ""
+    },
+    "reference_sha256": {
+      "aarch64": "",
+      "x86_64": ""
+    },
+    "source_images": {
+      "aarch64": "swr.cn-north-4.myhuaweicloud.com/kunpeng-ai/swerebench-arm64-ktsn-vuex-smart-module:243-4edbc13",
+      "x86_64": "swr.cn-north-4.myhuaweicloud.com/kunpeng-ai/swerebench-x86-ktsn-vuex-smart-module:243-4edbc13"
+    },
+    "seed_sha256": "80b5a54aa2b0da73b0d14136a70fe10ca97b541b977819ea0c0b6d0c338f634e",
+    "artifacts": {},
+    "min_seconds": {
+      "13": 0,
+      "15": 0,
+      "29": 0,
+      "31": 0,
+      "66": 0,
+      "71": 0
+    }
   }
 }

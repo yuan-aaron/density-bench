@@ -72,6 +72,8 @@ def approved_reference(batch, plan, seed):
     name, arch = plan["case"], plan["arch"]
     entry = lock["cases"][name]
     if (lock["experiment"] != work.name or lock["projects"] != plan["projects"]
+            or lock.get("warmup", 1) != plan.get("warmup", 1)
+            or lock.get("rounds", 6) != plan.get("rounds", 6)
             or lock["git_commit"] != plan["git_commit"] or lock["arch"] != arch
             or lock["preflight_sha256"] != plan["preflight_sha256"]
             or entry["images"][arch] != plan["image_ref"]
