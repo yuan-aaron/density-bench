@@ -37,7 +37,7 @@ class SelectionTests(unittest.TestCase):
     def test_default_six_projects_allow_blanks_only_in_preview(self):
         defaults = experiment.ROOT / "configs/single"
         self.assertEqual(selection.load(defaults, ready=False),
-                         {"httpexpect": {}, "sucrase": {}, "kong": {}, "zod": {},
+                         {"datree": {}, "konstraint": {}, "urql": {}, "happy-dom": {},
                           "jdbc": {}, "refine": {}})
         with self.assertRaisesRegex(ValueError, "immutable"):
             selection.load(defaults)

@@ -35,6 +35,7 @@ class SingleTests(unittest.TestCase):
                 ref = checks.reference(spec["instance_id"])
                 self.assertEqual(ref["steps"], spec["steps"])
                 for step in checks.LIMITS[spec["instance_id"]]:
+                    self.assertGreater(ref["stdout_sizes"][step - 1], 0)
                     self.assertTrue(ref["pipelines"][step - 1])
                     self.assertFalse(any(ref["pipelines"][step - 1]))
                 (inputs / (spec["instance_id"] + ".replay.json")).write_bytes(b"bad")
@@ -53,6 +54,20 @@ class SingleTests(unittest.TestCase):
                     write(inputs / "cases.json", {"sucrase": {"image": "demo:latest"}})
                     with self.assertRaisesRegex(ValueError, "immutable"):
                         selection.load(inputs)
+
+    def test_default_projects_have_successful_build_and_test(self):
+        defaults = selection.load(experiment.ROOT / "configs/single", ready=False)
+        for name in defaults.keys() & GO_TS_CASES.keys():
+            spec = GO_TS_CASES[name]
+            ref = checks.reference(spec["instance_id"])
+            build, test = {
+                "go": ("go_build", "go_test"),
+                "ts": ("npm_compile" if name == "happy-dom" else "npm_build", "npm_test"),
+            }[spec["language"]]
+            for group in (build, test):
+                with self.subTest(project=name, group=group):
+                    pipes = [ref["pipelines"][i - 1] for i in spec["groups"][group]]
+                    self.assertTrue(any(p and not any(p) for p in pipes))
 
     def test_steps_are_disjoint(self):
         for spec in GO_TS_CASES.values():
@@ -167,7 +182,8 @@ class SingleTests(unittest.TestCase):
                 rows = analyze.summarize(work, "test")
                 self.assertEqual({r["n"] for r in rows}, {6})
                 self.assertEqual({r["median_s"] for r in rows if r["metric"] == "command_s"},
-                                 {3.5 * n for n in (97, 132, 101, 100)})
-                write(folder / "result.json", dict(record, tsc_s=0))
+                                 {3.5 * spec["steps"] for spec in GO_TS_CASES.values()})
+                sample = work / "raw/measure-zod/native-1/result.json"
+                write(sample, dict(json.loads(sample.read_text()), tsc_s=0))
                 with self.assertRaisesRegex(ValueError, "inconsistent tsc"):
                     analyze.summarize(work, "test")

@@ -2,6 +2,25 @@
 
 执行器位于 `runners/single/`。以下以四个项目为例，按[统一清单](README.md)选择其中任意项目，使用与 [Java](java.md) 相同的 384 逻辑 CPU 主机检查、2 CPU 配额、不绑核、4 GiB、tmpfs、静态计时器、关闭模拟等待和三环境轮换。只在独占的受信任 Linux 测试机上以 root 执行回放。准备与分析可以离线完成。当前只做过离线验证。
 
+默认选择下表四项。[历史 ARM 裸机记录](../../perf-results/native55/kp/reference/)使用绑核方式，表中 command_s 只用于选型。当前执行器需在目标平台重新校准。
+
+| 配置键 | 项目 | 步数 | 历史秒数 | 必须成功且有输出的步骤 |
+|---|---|---:|---:|---|
+| datree | Datree #401 | 57 | 11.04 | 41、42、43、56、57 |
+| konstraint | Konstraint #275 | 99 | 25.14 | 58、59、87、88、99 |
+| urql | urql #410 | 49 | 40.66 | 26、27 |
+| happy-dom | Happy DOM #824 | 46 | 52.36 | 26、32、45 |
+
+选择标准为独立构建和测试各有成功记录，并优先选择总时长较短的轨迹。表中秒数包含整条轨迹，不能当作编译时间。历史记录中没有同时符合条件且耗时在 10～30 秒的 TS 项目。
+
+- Datree 第 35 步和 Konstraint 第 43、70、85 步执行独立的 `go build`。构建成功时可无输出，逐段退出码须与参考一致。第 57、99 步分别检查各自的最终测试。
+- urql 第 26 步构建成功，第 27 步订阅交换模块的定向测试成功。第 24 步构建和第 28、33、34、47 步测试的历史管道为 `[1, 0]`。全量测试未通过，不能用末段命令的成功状态代替测试结果。
+- Happy DOM 在 `packages/happy-dom` 内执行第 26 步 `npm run compile` 和第 32、45 步 `npm test`，三步均成功。
+
+四项未校准耗时下限，关键步骤的 min_seconds 暂设为 0。逐步比对管道退出码和补丁。
+
+原四项仍可通过 cases.json 选择。
+
 | 项目 | 有效步数 | 关键命令及耗时下限 |
 |---|---:|---|
 | httpexpect #230 | 97 | 第 82、90、97 步 go test 各 1 秒 |
@@ -24,8 +43,8 @@ export SINGLE_INPUTS
 arch=$(uname -m)
 runner=runners/single
 mkdir -m 700 "$SINGLE_INPUTS"
-cp configs/single/cases.json "$SINGLE_INPUTS/"
-cp "$REPLAYS"/{gavv__httpexpect-230,alangpierce__sucrase-800,alecthomas__kong-169,fabien0102__ts-to-zod-240}.replay.json "$SINGLE_INPUTS/"
+python3 -B -c 'import json; c=json.load(open("configs/single/cases.json")); print(json.dumps({k:c[k] for k in ("datree","konstraint","urql","happy-dom")},indent=2))' > "$SINGLE_INPUTS/cases.json"
+cp "$REPLAYS"/{datreeio__datree-401,plexsystems__konstraint-275,formidablelabs__urql-410,capricorn86__happy-dom-824}.replay.json "$SINGLE_INPUTS/"
 python3 -B "$runner/prepare_inputs.py" "$SINGLE_INPUTS" --arch "$arch" --verify-only
 ```
 
@@ -35,8 +54,9 @@ python3 -B "$runner/prepare_inputs.py" "$SINGLE_INPUTS" --arch "$arch" --verify-
 
 从指南的 `manifest-54.csv` 按实例名和平台查找源镜像。准备阶段在可联网环境补齐依赖，打包为各架构可供 Docker 和模板共同使用的离线镜像。不得只修改裸机解包目录。使用可信镜像，清除凭据和无关缓存，确保工作树干净。测量时禁用测试命令外网访问，保留回环及沙箱控制通道。
 
-- 四个镜像都需要 Bash、Python 3、Git、GNU coreutils、util-linux、可用的 /root 和 /tmp。工作目录分别为 /httpexpect、/sucrase、/kong 和 /ts-to-zod，保留 .git，/testbed 可缺省或为指向对应目录的软链接。项目和 /root 会分别复制到 2 GiB tmpfs，计入实例内存，请给编译和测试留足空间。
+- 四个镜像都需要 Bash、Python 3、Git、GNU coreutils、util-linux、可用的 /root 和 /tmp。默认四项的工作目录分别为 /datree、/konstraint、/urql 和 /happy-dom，保留 .git，/testbed 可缺省或为指向对应目录的软链接。项目和 /root 会分别复制到 2 GiB tmpfs，计入实例内存，请给编译和测试留足空间。
 - Go 需预装匹配 go.mod 的工具链和完整模块缓存。执行器优先选用已缓存的 toolchain 指令对应版本，禁用工具链和模块下载，使用 GOMAXPROCS=2 和 GOFLAGS=-p=2。首步按原命令清空构建缓存。
+- urql 和 Happy DOM 需要 Node 20.20.2、npm、npx、项目本地的 tsc 和完整 node_modules。核对 urql 根目录的 build、test 脚本和 Happy DOM 子目录的 compile、test 脚本。Happy DOM 同时校验根目录与子目录中存在的 node_modules。
 - Sucrase 需要 Node 20.20.2、npm、Yarn 1.22.22、项目 node_modules、/opt/yarn-mirror 和 /root/.cache/yarn/v6。参考[现有离线准备逻辑](../density-native/suite/preload_yarn.py)打包 Node、Yarn 离线包装脚本、镜像源和缓存。该脚本依赖其他项目，不能在仅含默认项目的工作区直接运行。原始 SWR 标签不保证具备这些依赖。执行器通过 NODE_OPTIONS 限制 Node 的 os.cpus 和 os.availableParallelism，空实例阶段核实为 2。
 - 按平台核实镜像仓库摘要、源码提交、可执行工具及依赖版本。使用 docker image inspect 确认本机能按完整 RepoDigest 读取镜像。用同一用户态制作带 envd 的 READY 模板，每个项目各一个。按 Java 步骤核实机器和模板归属。
 

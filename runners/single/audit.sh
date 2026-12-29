@@ -17,7 +17,7 @@ else
 fi
 home=/root/.m2
 case "$project" in
-    /httpexpect|/kong|/sucrase|/ts-to-zod) home=/root ;;
+    /datree|/konstraint|/urql|/happy-dom|/httpexpect|/kong|/sucrase|/ts-to-zod) home=/root ;;
 esac
 for d in "$project" /tmp "$home"; do
     test "$(stat -f -c %T "$d")" = tmpfs
@@ -62,7 +62,7 @@ if [[ $k == before ]];then
     git status --porcelain | sha256sum | cut -d' ' -f1
     if [[ $home == /root ]]; then
         printf 'python='; python3 --version
-        if [[ $project == /httpexpect || $project == /kong ]]; then
+        if [[ $project == /datree || $project == /konstraint || $project == /httpexpect || $project == /kong ]]; then
             test "$GOPROXY" = off && test "$GOTOOLCHAIN" = local || exit 18
             test "$GOFLAGS" = -p=2
             printf 'parallelism=%s\n' "$GOMAXPROCS"
@@ -72,10 +72,18 @@ if [[ $k == before ]];then
         else
             test "$(node -v)" = v20.20.2
             test "$(npm config get offline)" = true
-            test -x node_modules/.bin/tsc
             printf 'parallelism='
             node -e 'const os=require("os"); if(os.cpus().length!==2) process.exit(1); console.log(os.availableParallelism())'
-            deps=(node_modules)
+            package=.
+            build_script=build
+            deps=()
+            if [[ -d node_modules ]]; then deps+=(node_modules); fi
+            if [[ $project == /happy-dom ]]; then
+                package=packages/happy-dom
+                build_script=compile
+                if [[ -d $package/node_modules ]]; then deps+=("$package/node_modules"); fi
+            fi
+            [[ -x node_modules/.bin/tsc || -x $package/node_modules/.bin/tsc ]]
             tools=(node npm npx)
             if [[ $project == /sucrase ]]; then
                 test "$(yarn --version)" = 1.22.22
@@ -85,7 +93,11 @@ if [[ $k == before ]];then
                 tools+=(yarn)
                 grep -q -- --offline "$(command -v yarn)"
             else
-                test -x node_modules/.bin/ts-node
+                if [[ $project == /ts-to-zod ]]; then
+                    test -x node_modules/.bin/ts-node
+                else
+                    node -e 'const s=require(process.argv[1]).scripts; if (!s.test || !s[process.argv[2]]) process.exit(1)' "./$package/package.json" "$build_script"
+                fi
                 printf 'runtime=%s npm=%s\n' "$(node -v)" "$(npm -v)"
             fi
         fi

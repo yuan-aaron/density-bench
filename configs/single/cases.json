@@ -1,19 +1,20 @@
 {
-  "httpexpect": {
+  "datree": {
     "template": ""
   },
-  "sucrase": {
+  "konstraint": {
     "template": ""
   },
-  "kong": {
+  "urql": {
     "template": ""
   },
-  "zod": {
+  "happy-dom": {
     "template": ""
   },
   "jdbc": {
-    "template": ""},
-  
+    "template": ""
+  },
   "refine": {
-    "template": ""}
+    "template": ""
+  }
 }

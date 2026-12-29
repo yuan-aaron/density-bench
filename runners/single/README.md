@@ -1,9 +1,13 @@
 # 单实例回放
 
-六个项目的轨迹、分组和验收标准统一维护在 [workloads.json](../../configs/single/workloads.json)。选择本次测试项目时，只编辑仓库外的 `$SINGLE_INPUTS/cases.json`。文件中有几个项目，就按书写顺序串行执行几个。命令行无需指定语言或项目。内置的六个项目可任意组合，每个项目都有固定的轨迹、镜像要求和验收规则。
+全部项目的轨迹、分组和验收标准统一维护在 [workloads.json](../../configs/single/workloads.json)。选择本次测试项目时，只编辑仓库外的 `$SINGLE_INPUTS/cases.json`。文件中有几个项目，就按书写顺序串行执行几个。命令行无需指定语言或项目。默认选择两项 Java 和四项较短的 Go、TS 轨迹，以下项目可任意组合，每个项目都有固定的轨迹、镜像要求和验收规则。
 
 | 项目名 | 负载 | 准备说明 |
 | --- | --- | --- |
+| datree | Go · datreeio/datree #401 | [离线准备](go-ts.md) |
+| konstraint | Go · plexsystems/konstraint #275 | [离线准备](go-ts.md) |
+| urql | TypeScript · FormidableLabs/urql #410 | [离线准备](go-ts.md) |
+| happy-dom | TypeScript · capricorn86/happy-dom #824 | [离线准备](go-ts.md) |
 | httpexpect | Go | [工具链和模块缓存](go-ts.md) |
 | sucrase | TypeScript | [Node 与 Yarn 离线依赖](go-ts.md) |
 | kong | Go · alecthomas/kong #169 | [工具链和模块缓存](go-ts.md) |
@@ -27,20 +31,20 @@ python3 -B "$runner/prepare_inputs.py" "$SINGLE_INPUTS" --verify-only
 python3 -B "$runner/run.py" check preview --dry-run
 ```
 
-包内附四条轨迹和[默认清单](../../configs/single/cases.json)，不含镜像或模板。只测一个项目时删去其他键。加入 Java 时，先在同一输入目录补齐对应原件和适用的 x86 参考。只做轨迹校验和预览时，template 可以留空。
+核对离线包中的轨迹是否覆盖[默认清单](../../configs/single/cases.json)。旧包需要按[项目指南](go-ts.md)补齐新轨迹。只测一个项目时删去其他键。加入 Java 时，先在同一输入目录补齐对应原件和适用的 x86 参考。只做轨迹校验和预览时，template 可以留空。
 
 ```json
 {
-  "httpexpect": {
+  "datree": {
     "template": ""
   },
-  "sucrase": {
+  "konstraint": {
     "template": ""
   },
-  "kong": {
+  "urql": {
     "template": ""
   },
-  "zod": {
+  "happy-dom": {
     "template": ""
   }
 }
@@ -57,7 +61,7 @@ python3 -B "$runner/calibrate.py" images
 此命令只读本机 Docker，按项目和本机架构查找 Java 的固定镜像或 Go、TS 的 source_images 标签。检查架构和仓库名，按清单顺序写入 `$SINGLE_INPUTS/images.aarch64.json` 或 `images.x86_64.json`。仅有镜像 ID、无可用 RepoDigest 时停止。若补齐依赖后使用不同仓库或标签，在首次采集时改用下例，可重复追加 --image。
 
 ```bash
-python3 -B "$runner/calibrate.py" images --image sucrase=registry.example/replay/sucrase:offline
+python3 -B "$runner/calibrate.py" images --image datree=registry.example/replay/datree:offline
 ```
 
 采集后核对镜像版本及模板来源，在 cases.json 填好对应的 template。每个模板 ID 必须唯一。已锁定的 Java 镜像不允许改写。兼容旧版在 cases.json 明确提供完整 Go、TS 镜像摘要的方式，和本机锁冲突时停止。镜像锁、候选和审核记录均不覆盖。
